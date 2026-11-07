@@ -1,0 +1,6 @@
+{
+  "summary":  "Plan to transition the project package manager from bun.lock to standard npm package-lock.json and add clean TypeScript-to-JavaScript/JSON compilation for live production deployment without requiring tsx at runtime.",
+  "updatedAt":  "2026-11-07T10:13:23.616560630Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

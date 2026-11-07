@@ -261,6 +261,54 @@ export const DesktopInstallModal: React.FC<Props> = ({ onClose }) => {
                 </div>
               </div>
 
+              {/* Option 3: Live Server & Cloud JSON Configuration */}
+              <div className="p-4 bg-gradient-to-r from-slate-900 to-indigo-950 border border-slate-800 rounded-xl text-white shadow-xs">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 rounded-xl shrink-0 mt-0.5">
+                    <HardDrive className="w-6 h-6 text-indigo-400" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-bold text-sm text-white">
+                        Live Cloud Server & JSON Deployment Pack
+                      </h4>
+                      <span className="text-[10px] bg-indigo-500/30 text-indigo-300 border border-indigo-400/40 px-2 py-0.5 rounded font-bold uppercase">
+                        VPS / PM2 / Docker
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                      Download <code className="font-mono text-emerald-300 bg-slate-800 px-1 py-0.5 rounded">live-server.config.json</code>, Docker Compose, Nginx reverse proxy configs, and PM2 scripts to run the TMS on your live domain or online server.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => triggerDownload(
+                          '/api/download/live-server-config',
+                          'live-server.config.json',
+                          'live-server.config.json'
+                        )}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download live-server.config.json</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerDownload(
+                          '/api/download/live-server-deploy-pack',
+                          'sri_murugan_tms_live_server_pack.json',
+                          'Live Server Deployment Pack'
+                        )}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Full Deploy Pack (JSON)</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Offline User Credentials Info */}
               <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-2">
                 <div className="flex items-center gap-2 font-bold text-amber-900">

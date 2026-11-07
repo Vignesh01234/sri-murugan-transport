@@ -3,7 +3,7 @@ import {
   Database, Server, Play, Download, RefreshCw, CheckCircle2,
   AlertTriangle, Copy, Check, Terminal, Table as TableIcon,
   HardDrive, Wifi, ShieldCheck, FileCode, ArrowUpRight, ArrowDownLeft,
-  Save, Layers, Search, Upload, FolderSync
+  Save, Layers, Search, Upload, FolderSync, Cloud, Globe, Cpu, Activity, Settings2, ExternalLink
 } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -79,7 +79,17 @@ const PRESET_SQL_QUERIES = [
 export const MySqlOfflineServerView: React.FC = () => {
   const [statusData, setStatusData] = useState<ServerDbStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'explorer' | 'console' | 'mysql-connect' | 'setup-guide'>('explorer');
+  const [activeTab, setActiveTab] = useState<'explorer' | 'console' | 'mysql-connect' | 'setup-guide' | 'live-server'>('explorer');
+
+  // Live Server & JSON Configuration state
+  const [liveConfig, setLiveConfig] = useState<any>(null);
+  const [liveConfigRaw, setLiveConfigRaw] = useState<string>('');
+  const [liveHealth, setLiveHealth] = useState<any>(null);
+  const [liveConfigSaving, setLiveConfigSaving] = useState(false);
+  const [liveFeedback, setLiveFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [remoteTestUrl, setRemoteTestUrl] = useState<string>('');
+  const [remoteTesting, setRemoteTesting] = useState(false);
+  const [remoteTestResult, setRemoteTestResult] = useState<any>(null);
 
   // Table Explorer state
   const [selectedTable, setSelectedTable] = useState<string>('lrs');
@@ -127,13 +137,75 @@ export const MySqlOfflineServerView: React.FC = () => {
 
   useEffect(() => {
     loadServerStatus();
+    loadLiveServerData();
   }, []);
 
   useEffect(() => {
     if (activeTab === 'explorer' && selectedTable) {
       loadTablePreview(selectedTable);
     }
+    if (activeTab === 'live-server') {
+      loadLiveServerData();
+    }
   }, [selectedTable, activeTab]);
+
+  const loadLiveServerData = async () => {
+    try {
+      const [cfg, health] = await Promise.all([
+        api.getLiveServerConfig(),
+        api.getLiveServerHealth()
+      ]);
+      if (cfg) {
+        setLiveConfig(cfg);
+        setLiveConfigRaw(JSON.stringify(cfg, null, 2));
+      }
+      if (health) {
+        setLiveHealth(health);
+      }
+    } catch (e) {
+      console.warn('Could not load live server info:', e);
+    }
+  };
+
+  const handleSaveLiveConfigRaw = async () => {
+    setLiveConfigSaving(true);
+    setLiveFeedback(null);
+    try {
+      const parsed = JSON.parse(liveConfigRaw);
+      const saved = await api.saveLiveServerConfig(parsed);
+      setLiveConfig(saved);
+      setLiveConfigRaw(JSON.stringify(saved, null, 2));
+      setLiveFeedback({
+        type: 'success',
+        message: 'live-server.config.json updated successfully on server!'
+      });
+      await loadLiveServerData();
+    } catch (err: any) {
+      setLiveFeedback({
+        type: 'error',
+        message: err.message || 'Invalid JSON syntax. Please verify JSON formatting.'
+      });
+    } finally {
+      setLiveConfigSaving(false);
+    }
+  };
+
+  const handleTestRemote = async () => {
+    if (!remoteTestUrl.trim()) return;
+    setRemoteTesting(true);
+    setRemoteTestResult(null);
+    try {
+      const res = await api.testRemoteServer(remoteTestUrl.trim());
+      setRemoteTestResult(res);
+    } catch (err: any) {
+      setRemoteTestResult({
+        connected: false,
+        error: err.message || 'Failed to ping target server'
+      });
+    } finally {
+      setRemoteTesting(false);
+    }
+  };
 
   const loadServerStatus = async () => {
     setLoading(true);
@@ -688,6 +760,24 @@ export const MySqlOfflineServerView: React.FC = () => {
             <Wifi className="w-4 h-4" />
             <span>4. Offline LAN Server Setup Guide</span>
           </button>
+
+          <button
+            onClick={() => {
+              setActiveTab('live-server');
+              loadLiveServerData();
+            }}
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'live-server'
+                ? 'border-blue-600 text-blue-700 bg-white rounded-t-lg'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Cloud className="w-4 h-4 text-emerald-600" />
+            <span>5. Live Server & Cloud JSON</span>
+            <span className="px-1.5 py-0.5 text-[10px] bg-emerald-100 text-emerald-800 rounded font-bold uppercase tracking-wider">
+              JSON
+            </span>
+          </button>
         </div>
 
         {/* TAB 1: SQL TABLE EXPLORER */}
@@ -1147,6 +1237,312 @@ export const MySqlOfflineServerView: React.FC = () => {
                     All connected office computers share the exact same central SQL database in real time.
                   </li>
                 </ol>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: LIVE SERVER & CLOUD JSON CONFIGURATION */}
+        {activeTab === 'live-server' && (
+          <div className="p-6 space-y-6">
+            {/* Header & Quick Action Banner */}
+            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 p-6 rounded-xl text-white border border-slate-700 shadow-md flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400 shrink-0">
+                  <Cloud className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-black text-white">
+                      Live Server & Cloud JSON Management
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 uppercase tracking-wider">
+                      live-server.config.json
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
+                    Deploy Sri Murugan TMS to any live cloud server (AWS, DigitalOcean, VPS, Ubuntu Linux, Docker, PM2). Configure host, port, remote sync tokens, and download production deployment bundles directly.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                <button
+                  type="button"
+                  onClick={() => api.downloadLiveServerConfig()}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download live-server.config.json</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => api.downloadLiveServerDeployPack()}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer"
+                >
+                  <FolderSync className="w-4 h-4" />
+                  <span>Download Deployment Pack (JSON)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Health & Live Telemetry Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+                  <span>LIVE SERVER STATUS</span>
+                  <Activity className="w-4 h-4 text-emerald-600" />
+                </div>
+                <div className="text-xl font-black text-slate-900 mt-1 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span>{liveHealth?.status === 'healthy' ? 'Healthy / Active' : 'Online'}</span>
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  Uptime: {liveHealth?.uptimeFormatted || 'Just started'}
+                </div>
+              </div>
+
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+                  <span>ENVIRONMENT & PORT</span>
+                  <Globe className="w-4 h-4 text-blue-600" />
+                </div>
+                <div className="text-xl font-black text-slate-900 mt-1 uppercase">
+                  {liveHealth?.environment || 'Production'} (Port {liveHealth?.port || 3000})
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  Node {liveHealth?.nodeVersion || 'v20+'} · {liveHealth?.platform || 'Linux'}
+                </div>
+              </div>
+
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+                  <span>HOST SYSTEM MEMORY</span>
+                  <Cpu className="w-4 h-4 text-indigo-600" />
+                </div>
+                <div className="text-xl font-black text-slate-900 mt-1">
+                  {liveHealth?.freeMemoryMb || 1024} MB free / {liveHealth?.totalMemoryMb || 2048} MB
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  Process RSS: {liveHealth?.processMemoryMb?.rss || 45} MB
+                </div>
+              </div>
+
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+                  <span>HEALTH CHECK API</span>
+                  <ShieldCheck className="w-4 h-4 text-amber-600" />
+                </div>
+                <div className="text-base font-mono font-bold text-slate-900 mt-1 truncate">
+                  /api/health
+                </div>
+                <div className="text-xs text-slate-500 mt-1 flex items-center justify-between">
+                  <span>HTTP 200 JSON</span>
+                  <a
+                    href="/api/health"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-blue-600 hover:underline font-semibold flex items-center gap-1"
+                  >
+                    <span>View JSON</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            {/* Notification Feedback */}
+            {liveFeedback && (
+              <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${
+                liveFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}>
+                <div className="flex items-center gap-2.5 text-xs font-bold">
+                  {liveFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{liveFeedback.message}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLiveFeedback(null)}
+                  className="text-xs underline opacity-75 hover:opacity-100 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Two Column Layout: JSON Config Editor & Live Remote Ping / Setup */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left Column: JSON Configuration Editor */}
+              <div className="lg:col-span-7 bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <FileCode className="w-5 h-5 text-blue-600" />
+                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-wide">
+                      live-server.config.json Configuration File
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(liveConfigRaw, 'json-cfg')}
+                      className="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition-colors cursor-pointer"
+                    >
+                      {copiedText === 'json-cfg' ? 'Copied JSON!' : 'Copy JSON'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveLiveConfigRaw}
+                      disabled={liveConfigSaving}
+                      className="flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{liveConfigSaving ? 'Saving...' : 'Save Config'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Modify runtime properties like server port, host binding, database engine, MySQL credentials, and remote access tokens. Changes take effect on next server reload or container restart.
+                </p>
+
+                <div className="relative">
+                  <textarea
+                    rows={16}
+                    value={liveConfigRaw}
+                    onChange={(e) => setLiveConfigRaw(e.target.value)}
+                    className="w-full font-mono text-xs p-3.5 bg-slate-900 text-emerald-300 rounded-lg border border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed selection:bg-blue-600"
+                    spellCheck={false}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
+                  <span>File path: <code className="font-mono text-slate-700 bg-slate-100 px-1 py-0.5 rounded">live-server.config.json</code></span>
+                  <span>Autoloads on server boot</span>
+                </div>
+              </div>
+
+              {/* Right Column: Live Remote Server Tester & Deploy Snippets */}
+              <div className="lg:col-span-5 space-y-5">
+                {/* Ping Remote Live Server */}
+                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-4">
+                  <h3 className="text-sm font-black text-slate-900 uppercase tracking-wide flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-emerald-600" />
+                    <span>Ping Remote Live Server</span>
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Test connectivity to your live production domain or VPS IP address to verify health and response latency.
+                  </p>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="https://tms.yourdomain.com:3000"
+                      value={remoteTestUrl}
+                      onChange={(e) => setRemoteTestUrl(e.target.value)}
+                      className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleTestRemote}
+                      disabled={remoteTesting || !remoteTestUrl.trim()}
+                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                    >
+                      <Play className={`w-3.5 h-3.5 ${remoteTesting ? 'animate-spin' : ''}`} />
+                      <span>{remoteTesting ? 'Testing...' : 'Test Health'}</span>
+                    </button>
+                  </div>
+
+                  {remoteTestResult && (
+                    <div className={`p-3.5 rounded-lg border text-xs ${
+                      remoteTestResult.connected
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
+                    }`}>
+                      <div className="flex items-center gap-2 font-bold">
+                        {remoteTestResult.connected ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                            <span>Live Server Online ({remoteTestResult.latencyMs}ms)</span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertTriangle className="w-4 h-4 text-rose-600" />
+                            <span>Connection Failed</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="mt-1 text-[11px] font-mono leading-relaxed">
+                        {remoteTestResult.connected ? (
+                          <>
+                            <div>Status: {remoteTestResult.status} · Env: {remoteTestResult.environment}</div>
+                            <div>Uptime: {remoteTestResult.uptimeFormatted}</div>
+                          </>
+                        ) : (
+                          <div>{remoteTestResult.error || 'Server did not respond'}</div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Deployment Commands */}
+                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+                  <h3 className="text-sm font-black text-slate-900 uppercase tracking-wide flex items-center gap-2">
+                    <Terminal className="w-4 h-4 text-indigo-600" />
+                    <span>Live Server Deployment Commands</span>
+                  </h3>
+                  
+                  <div className="space-y-2 text-xs">
+                    <div>
+                      <div className="text-[11px] font-bold text-slate-700">1. Start with PM2:</div>
+                      <div className="p-2 bg-slate-900 text-emerald-300 font-mono rounded mt-0.5 flex items-center justify-between">
+                        <span>pm2 start ecosystem.config.cjs</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy('pm2 start ecosystem.config.cjs', 'pm2-cmd')}
+                          className="text-blue-400 hover:underline cursor-pointer text-[10px]"
+                        >
+                          {copiedText === 'pm2-cmd' ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-bold text-slate-700">2. Run with Docker Compose:</div>
+                      <div className="p-2 bg-slate-900 text-emerald-300 font-mono rounded mt-0.5 flex items-center justify-between">
+                        <span>docker compose up -d</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy('docker compose up -d', 'docker-cmd')}
+                          className="text-blue-400 hover:underline cursor-pointer text-[10px]"
+                        >
+                          {copiedText === 'docker-cmd' ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-bold text-slate-700">3. Direct Node.js execution (Pre-compiled):</div>
+                      <div className="p-2 bg-slate-900 text-emerald-300 font-mono rounded mt-0.5 flex items-center justify-between">
+                        <span>NODE_ENV=production node dist/server.js</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy('NODE_ENV=production node dist/server.js', 'node-cmd')}
+                          className="text-blue-400 hover:underline cursor-pointer text-[10px]"
+                        >
+                          {copiedText === 'node-cmd' ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

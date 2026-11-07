@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { DB, initDatabase } from './server/db.ts';
+import { getLiveServerConfig, saveLiveServerConfig, getLiveServerHealth, ROOT_LIVE_SERVER_CONFIG_FILE } from './server/liveServerConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -552,6 +553,144 @@ async function startServer() {
       });
     } catch (err: any) {
       res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // --- Live Server & JSON Configuration Endpoints ---
+  app.get('/api/health', (req, res) => {
+    try {
+      res.json(getLiveServerHealth(port));
+    } catch (err: any) {
+      res.status(500).json({ status: 'error', error: err.message });
+    }
+  });
+
+  app.get('/api/live-server/status', (req, res) => {
+    try {
+      const health = getLiveServerHealth(port);
+      const config = getLiveServerConfig();
+      res.json({
+        ...health,
+        config
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/live-server/config', (req, res) => {
+    try {
+      res.json(getLiveServerConfig());
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.put('/api/live-server/config', (req, res) => {
+    try {
+      const updated = saveLiveServerConfig(req.body);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/download/live-server-config', (req, res) => {
+    try {
+      const cfg = getLiveServerConfig();
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Disposition', 'attachment; filename=live-server.config.json');
+      res.send(JSON.stringify(cfg, null, 2));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/download/live-server-deploy-pack', (req, res) => {
+    try {
+      const cfg = getLiveServerConfig();
+      const files: Record<string, string> = {
+        'live-server.config.json': JSON.stringify(cfg, null, 2),
+        'ecosystem.config.cjs': fs.existsSync(path.resolve(__dirname, 'ecosystem.config.cjs'))
+          ? fs.readFileSync(path.resolve(__dirname, 'ecosystem.config.cjs'), 'utf-8')
+          : '',
+        'ecosystem.config.json': fs.existsSync(path.resolve(__dirname, 'ecosystem.config.json'))
+          ? fs.readFileSync(path.resolve(__dirname, 'ecosystem.config.json'), 'utf-8')
+          : '',
+        'Dockerfile': fs.existsSync(path.resolve(__dirname, 'Dockerfile'))
+          ? fs.readFileSync(path.resolve(__dirname, 'Dockerfile'), 'utf-8')
+          : '',
+        'docker-compose.yml': fs.existsSync(path.resolve(__dirname, 'docker-compose.yml'))
+          ? fs.readFileSync(path.resolve(__dirname, 'docker-compose.yml'), 'utf-8')
+          : '',
+        'nginx.conf': fs.existsSync(path.resolve(__dirname, 'nginx.conf'))
+          ? fs.readFileSync(path.resolve(__dirname, 'nginx.conf'), 'utf-8')
+          : '',
+        'srimurugan-tms.service': fs.existsSync(path.resolve(__dirname, 'srimurugan-tms.service'))
+          ? fs.readFileSync(path.resolve(__dirname, 'srimurugan-tms.service'), 'utf-8')
+          : '',
+        'deploy.sh': fs.existsSync(path.resolve(__dirname, 'scripts/deploy-live-server.sh'))
+          ? fs.readFileSync(path.resolve(__dirname, 'scripts/deploy-live-server.sh'), 'utf-8')
+          : '',
+        'README.md': fs.existsSync(path.resolve(__dirname, 'LIVE_SERVER_SETUP.md'))
+          ? fs.readFileSync(path.resolve(__dirname, 'LIVE_SERVER_SETUP.md'), 'utf-8')
+          : ''
+      };
+
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Disposition', 'attachment; filename=sri_murugan_tms_live_server_pack.json');
+      res.send(JSON.stringify(files, null, 2));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/live-server/test-remote', async (req, res) => {
+    try {
+      const { targetUrl } = req.body;
+      if (!targetUrl || typeof targetUrl !== 'string') {
+        return res.status(400).json({ connected: false, error: 'Target URL is required' });
+      }
+
+      const cleanUrl = targetUrl.replace(/\/+$/, '');
+      const healthEndpoint = `${cleanUrl}/api/health`;
+      const start = Date.now();
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+      try {
+        const resp = await fetch(healthEndpoint, { signal: controller.signal });
+        clearTimeout(timeoutId);
+        const latencyMs = Date.now() - start;
+        if (resp.ok) {
+          const body = await resp.json();
+          return res.json({
+            connected: true,
+            latencyMs,
+            targetUrl: cleanUrl,
+            status: body.status || 'healthy',
+            environment: body.environment || 'production',
+            uptimeFormatted: body.uptimeFormatted || 'unknown',
+            databaseStatus: body.databaseStatus || {}
+          });
+        } else {
+          return res.json({
+            connected: false,
+            latencyMs,
+            statusCode: resp.status,
+            error: `Server responded with HTTP ${resp.status} ${resp.statusText}`
+          });
+        }
+      } catch (fErr: any) {
+        clearTimeout(timeoutId);
+        return res.json({
+          connected: false,
+          error: fErr.name === 'AbortError' ? 'Connection timed out after 6 seconds' : fErr.message
+        });
+      }
+    } catch (err: any) {
+      res.status(500).json({ connected: false, error: err.message });
     }
   });
 

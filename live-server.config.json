@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sri Murugan Transport - Live Server & Cloud Configuration",
+  "version": "1.0.0",
+  "server": {
+    "host": "0.0.0.0",
+    "port": 3000,
+    "environment": "production",
+    "corsOrigins": [
+      "*"
+    ],
+    "trustProxy": true,
+    "bodyLimit": "25mb"
+  },
+  "database": {
+    "engine": "dual",
+    "sqlite": {
+      "enabled": true,
+      "filePath": "data/transport.sqlite",
+      "mirrorJson": "data/transport_data.json"
+    },
+    "mysql": {
+      "enabled": false,
+      "host": "127.0.0.1",
+      "port": 3306,
+      "user": "root",
+      "password": "",
+      "database": "sri_murugan_tms",
+      "autoSync": false
+    }
+  },
+  "liveServer": {
+    "companyName": "SRI MURUGAN TRANSPORT",
+    "publicUrl": "http://localhost:3000",
+    "allowRemoteAccess": true,
+    "enableHealthCheck": true,
+    "autoSaveIntervalMinutes": 60,
+    "apiRateLimitPerMin": 1200,
+    "secretKey": "smt-live-token-production-2026"
+  }
+}

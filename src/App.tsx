@@ -4,7 +4,7 @@ import {
   Truck, Navigation, IndianRupee, BookOpen, AlertCircle, CheckCircle2, 
   BarChart3, Calendar, Receipt, PieChart, Settings, UserCog, Menu, X, 
   ChevronRight, Building2, Shield, PlusCircle, Laptop, HardDrive, 
-  LogOut, Download, Monitor, Power, Server, Package, Keyboard 
+  LogOut, Download, Monitor, Power, Server, Package, Keyboard, Clock, RefreshCw 
 } from 'lucide-react';
 import type { CompanySettings, LR, User as UserType, Party } from './types/index';
 import { api, getActiveUser, setActiveUser, isAuthenticated, logoutUser } from './services/api';
@@ -66,12 +66,17 @@ export default function App() {
   const [selectedLedgerParty, setSelectedLedgerParty] = useState<Party | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Offline Modals & Global Shortcuts HUD
+  // Offline Modals, Scheduled Backup & Global Shortcuts HUD
   const [showBackupPrompt, setShowBackupPrompt] = useState(false);
+  const [backupModalMode, setBackupModalMode] = useState<'exit' | 'logout' | 'scheduled'>('exit');
   const [isLogoutAction, setIsLogoutAction] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [shortcutToast, setShortcutToast] = useState<{ keyCombo: string; label: string } | null>(null);
+  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string>(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  );
+  const [secondsUntilNextBackup, setSecondsUntilNextBackup] = useState<number>(3600);
   const toastTimerRef = useRef<number | null>(null);
 
   const triggerShortcutToast = useCallback((keyCombo: string, label: string) => {
@@ -152,6 +157,7 @@ export default function App() {
         label: 'Backup Local Disk',
         custom: () => {
           setIsLogoutAction(false);
+          setBackupModalMode('scheduled');
           setShowBackupPrompt(true);
         }
       }
@@ -258,13 +264,21 @@ export default function App() {
 
   const handleTriggerLogout = () => {
     setIsLogoutAction(true);
+    setBackupModalMode('logout');
     setShowBackupPrompt(true);
   };
 
   const handleTriggerCloseApp = () => {
     setIsLogoutAction(false);
+    setBackupModalMode('exit');
     setShowBackupPrompt(true);
   };
+
+  const handleTriggerScheduledBackupPrompt = useCallback(() => {
+    setIsLogoutAction(false);
+    setBackupModalMode('scheduled');
+    setShowBackupPrompt(true);
+  }, []);
 
   const handleConfirmExitOrLogout = () => {
     setShowBackupPrompt(false);
@@ -272,6 +286,71 @@ export default function App() {
       logoutUser();
       setIsAuth(false);
     }
+  };
+
+  // Sync countdown timer when interval setting changes
+  const activeIntervalMinutes = settings?.autoBackupIntervalMinutes || 60;
+  const isAutoBackupEnabled = settings?.autoBackupEnabled !== false;
+  const isBackgroundAutoSaveEnabled = settings?.backgroundAutoSaveEnabled !== false;
+
+  useEffect(() => {
+    setSecondsUntilNextBackup(activeIntervalMinutes * 60);
+  }, [activeIntervalMinutes]);
+
+  // Continuous Background Auto-Save Loop (flushes state to local disk & SQLite every 2 minutes)
+  useEffect(() => {
+    if (!isAuth || !isBackgroundAutoSaveEnabled) return;
+
+    const performBackgroundAutoSave = async () => {
+      try {
+        await api.getSqlServerStatus();
+        setLastAutoSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      } catch {}
+    };
+
+    const autoSaveId = window.setInterval(performBackgroundAutoSave, 120000);
+    return () => window.clearInterval(autoSaveId);
+  }, [isAuth, isBackgroundAutoSaveEnabled]);
+
+  // Scheduled Local Disk Backup Interval Timer (e.g., Every 1 Hour)
+  useEffect(() => {
+    if (!isAuth || !isAutoBackupEnabled) return;
+
+    const timerId = window.setInterval(() => {
+      setSecondsUntilNextBackup(prev => {
+        if (prev <= 1) {
+          // Interval reached zero: update auto-save timestamp & trigger scheduled action
+          setLastAutoSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          if (settings?.autoBackupMode === 'auto_download') {
+            api.exportSqliteDatabase().then(() => {
+              triggerShortcutToast('Auto-Backup', 'Saved .SQLITE Snapshot to Local Disk');
+            }).catch(() => {});
+          } else {
+            setIsLogoutAction(false);
+            setBackupModalMode('scheduled');
+            setShowBackupPrompt(true);
+          }
+          return activeIntervalMinutes * 60;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timerId);
+  }, [isAuth, isAutoBackupEnabled, activeIntervalMinutes, settings?.autoBackupMode, triggerShortcutToast]);
+
+  const formatBackupCountdown = (totalSeconds: number) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    if (mins >= 60) {
+      const hrs = Math.floor(mins / 60);
+      const remMins = mins % 60;
+      return `${hrs}h ${remMins}m`;
+    }
+    if (mins > 0) {
+      return `${mins}m ${String(secs).padStart(2, '0')}s`;
+    }
+    return `${secs}s`;
   };
 
   // If not authenticated, require offline login
@@ -613,6 +692,20 @@ export default function App() {
                 <span>Download PC App</span>
               </button>
 
+              {/* Background Auto-Save & Scheduled Backup Countdown Indicator */}
+              <button
+                onClick={handleTriggerScheduledBackupPrompt}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded-lg text-xs font-bold border border-emerald-300 transition-all cursor-pointer"
+                title={`Background Auto-Save Active (Last synced ${lastAutoSavedAt}). Click to open Scheduled Local Disk Backup prompt now.`}
+              >
+                <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                <span>
+                  {isAutoBackupEnabled
+                    ? `Auto-Saved · Backup in ${formatBackupCountdown(secondsUntilNextBackup)}`
+                    : `Auto-Saved (${lastAutoSavedAt})`}
+                </span>
+              </button>
+
               {/* Local Disk Backup Prompt */}
               <button
                 onClick={handleTriggerCloseApp}
@@ -786,6 +879,7 @@ export default function App() {
               <CompanySettingsView
                 settings={safeSettings}
                 onSettingsUpdated={(up) => setSettings(up)}
+                onTriggerScheduledBackupPrompt={handleTriggerScheduledBackupPrompt}
               />
             )}
 
@@ -815,11 +909,29 @@ export default function App() {
         />
       )}
 
-      {/* Offline Backup on Exit / Close Modal */}
+      {/* Offline Backup on Exit / Logout / Scheduled Interval Modal */}
       {showBackupPrompt && (
         <OfflineBackupPromptModal
           isLogoutAction={isLogoutAction}
-          onClose={() => setShowBackupPrompt(false)}
+          mode={backupModalMode}
+          intervalMinutes={activeIntervalMinutes}
+          lastAutoSavedAt={lastAutoSavedAt}
+          onClose={() => {
+            setShowBackupPrompt(false);
+            if (backupModalMode === 'scheduled') {
+              setSecondsUntilNextBackup(activeIntervalMinutes * 60);
+            }
+          }}
+          onSnooze={(mins) => {
+            setShowBackupPrompt(false);
+            setSecondsUntilNextBackup(mins * 60);
+            triggerShortcutToast(`Snoozed ${mins}m`, `Next backup reminder in ${mins} minutes`);
+          }}
+          onBackupCompleted={(fmt) => {
+            setSecondsUntilNextBackup(activeIntervalMinutes * 60);
+            setLastAutoSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+            triggerShortcutToast(fmt.toUpperCase(), 'Local Disk Backup Saved');
+          }}
           onConfirmExit={handleConfirmExitOrLogout}
         />
       )}

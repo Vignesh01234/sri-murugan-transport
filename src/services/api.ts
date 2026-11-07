@@ -1249,6 +1249,96 @@ export const api = {
       updateLocalCache(data.state);
     }
     return data;
+  },
+
+  // --- Live Server & Cloud JSON API ---
+  async getLiveServerConfig(): Promise<any> {
+    try {
+      const res = await fetch('/api/live-server/config');
+      if (res.ok) return await res.json();
+    } catch {}
+    return null;
+  },
+
+  async saveLiveServerConfig(config: any): Promise<any> {
+    const res = await fetch('/api/live-server/config', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(config)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to update live server configuration');
+    return data;
+  },
+
+  async getLiveServerHealth(): Promise<any> {
+    try {
+      const res = await fetch('/api/health');
+      if (res.ok) return await res.json();
+    } catch {}
+    return null;
+  },
+
+  async getLiveServerStatus(): Promise<any> {
+    try {
+      const res = await fetch('/api/live-server/status');
+      if (res.ok) return await res.json();
+    } catch {}
+    return null;
+  },
+
+  async downloadLiveServerConfig(): Promise<void> {
+    try {
+      const res = await fetch('/api/download/live-server-config');
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'live-server.config.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        return;
+      }
+    } catch {}
+  },
+
+  async downloadLiveServerDeployPack(): Promise<void> {
+    try {
+      const res = await fetch('/api/download/live-server-deploy-pack');
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'sri_murugan_tms_live_server_pack.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        return;
+      }
+    } catch {}
+  },
+
+  async testRemoteServer(targetUrl: string): Promise<{
+    connected: boolean;
+    latencyMs?: number;
+    status?: string;
+    environment?: string;
+    uptimeFormatted?: string;
+    databaseStatus?: any;
+    error?: string;
+  }> {
+    const res = await fetch('/api/live-server/test-remote', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ targetUrl })
+    });
+    return await res.json();
   }
 };
+
 

@@ -303,6 +303,10 @@ export interface CompanySettings {
   showLogoOnLR?: boolean;
   logoStyle?: 'emblem' | 'truck' | 'badge' | 'custom';
   backupOnExit?: boolean;
+  autoBackupEnabled?: boolean;
+  autoBackupIntervalMinutes?: number;
+  autoBackupMode?: 'prompt' | 'auto_download';
+  backgroundAutoSaveEnabled?: boolean;
   printFields?: LRPrintFieldConfig;
 }
 

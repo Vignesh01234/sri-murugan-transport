@@ -117,6 +117,14 @@ def make_zip(target_path):
             zf.write('data/sri_murugan_transport_mysql.sql', 'database/sri_murugan_transport_mysql.sql')
         if os.path.exists('data/transport.sqlite'):
             zf.write('data/transport.sqlite', 'database/sri_murugan_transport.sqlite')
+        if os.path.exists('live-server.config.json'):
+            zf.write('live-server.config.json', 'live-server.config.json')
+        if os.path.exists('LIVE_SERVER_SETUP.md'):
+            zf.write('LIVE_SERVER_SETUP.md', 'LIVE_SERVER_SETUP.md')
+        if os.path.exists('ecosystem.config.cjs'):
+            zf.write('ecosystem.config.cjs', 'ecosystem.config.cjs')
+        if os.path.exists('docker-compose.yml'):
+            zf.write('docker-compose.yml', 'docker-compose.yml')
         zf.writestr('Launch_Sri_Murugan_TMS.bat', bat_content)
         zf.writestr('README_OFFLINE_INSTALL.txt', readme_content)
 

@@ -58,6 +58,11 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   showLogoOnLR: true,
   logoStyle: 'emblem',
   tagline: 'Prompt, Safe & Reliable Daily Cargo Services Across South India',
+  backupOnExit: true,
+  autoBackupEnabled: true,
+  autoBackupIntervalMinutes: 60,
+  autoBackupMode: 'prompt',
+  backgroundAutoSaveEnabled: true,
   printFields: { ...DEFAULT_PRINT_FIELD_CONFIG }
 };
 
@@ -1456,7 +1461,7 @@ export const DB = {
           const cols = res[0].columns;
           return res[0].values.map((vals: any[]) => {
             const obj: Record<string, any> = {};
-            cols.forEach((col, i) => {
+            cols.forEach((col: string, i: number) => {
               obj[col] = vals[i];
             });
             return obj;
@@ -1634,9 +1639,7 @@ export const DB = {
         discount: base?.discount ?? 0,
         gstApplicable: base?.gstApplicable ?? false,
         gstRate: base?.gstRate ?? 5,
-        cgstAmount: base?.cgstAmount ?? 0,
-        sgstAmount: base?.sgstAmount ?? 0,
-        igstAmount: base?.igstAmount ?? 0,
+        gstAmount: base?.gstAmount ?? 0,
         grandTotal: Number(r.grand_total ?? base?.grandTotal ?? 0),
         paidAmount: Number(r.paid_amount ?? base?.paidAmount ?? 0),
         balanceDue: Number(r.balance_due ?? base?.balanceDue ?? 0),

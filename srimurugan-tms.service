@@ -1,0 +1,20 @@
+[Unit]
+Description=Sri Murugan Transport Management System Live Server
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/var/www/srimurugan-tms
+ExecStart=/usr/bin/node /var/www/srimurugan-tms/dist/server.js
+Restart=always
+RestartSec=10
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=0.0.0.0
+StandardOutput=syslog
+StandardError=syslog
+SyslogIdentifier=srimurugan-tms
+
+[Install]
+WantedBy=multi-user.target

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   Building, Settings, Save, RefreshCw, Download, 
   Upload, ShieldCheck, CheckCircle2, AlertTriangle, FileText,
-  Sliders, Eye, EyeOff, CheckSquare, Square, Truck, Scale 
+  Sliders, Eye, EyeOff, CheckSquare, Square, Truck, Scale, Clock, BellRing 
 } from 'lucide-react';
 import type { CompanySettings, LRPrintFieldConfig, LR } from '../types/index';
 import { DEFAULT_PRINT_FIELD_CONFIG } from '../types/index';
@@ -13,9 +13,14 @@ import { LRPrintTemplate } from '../components/LRPrintTemplate';
 interface Props {
   settings: CompanySettings;
   onSettingsUpdated: (updated: CompanySettings) => void;
+  onTriggerScheduledBackupPrompt?: () => void;
 }
 
-export const CompanySettingsView: React.FC<Props> = ({ settings, onSettingsUpdated }) => {
+export const CompanySettingsView: React.FC<Props> = ({
+  settings,
+  onSettingsUpdated,
+  onTriggerScheduledBackupPrompt
+}) => {
   const [formData, setFormData] = useState<CompanySettings>({
     ...settings,
     printFields: {
@@ -756,6 +761,117 @@ export const CompanySettingsView: React.FC<Props> = ({ settings, onSettingsUpdat
           </div>
         </div>
 
+        {/* Background Auto-Save & Scheduled Local Disk Backup Reminder Configuration */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-emerald-600 text-white">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-bold text-sm text-slate-900 uppercase tracking-wide">
+                  Background Auto-Save & Scheduled Backup Reminder
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Automatically flush progress in the background and trigger a periodic reminder (e.g., every 1 hour) to save a snapshot to your local disk.
+                </p>
+              </div>
+            </div>
+
+            {onTriggerScheduledBackupPrompt && (
+              <button
+                type="button"
+                onClick={onTriggerScheduledBackupPrompt}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
+              >
+                <BellRing className="w-3.5 h-3.5 text-amber-600" />
+                <span>Test Scheduled Prompt Now</span>
+              </button>
+            )}
+          </div>
+
+          <div className="p-6 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Toggle 1: Background Auto-Save */}
+              <label className="flex items-start justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-emerald-400 cursor-pointer transition-colors">
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900">
+                    Continuous Background Auto-Save to Disk
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Automatically persists all LR bookings, drafts, party records, and payments to embedded SQLite & browser local storage in real time.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={formData.backgroundAutoSaveEnabled !== false}
+                  onChange={e => handleChange('backgroundAutoSaveEnabled', e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                />
+              </label>
+
+              {/* Toggle 2: Scheduled Backup Reminder */}
+              <label className="flex items-start justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-400 cursor-pointer transition-colors">
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900">
+                    Enable Scheduled Local Disk Backup Prompt
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Reminds staff at regular intervals (e.g. every 1 hour) to save an external `.sqlite` or `.json` backup file onto the PC hard drive.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={formData.autoBackupEnabled !== false}
+                  onChange={e => handleChange('autoBackupEnabled', e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                />
+              </label>
+            </div>
+
+            {formData.autoBackupEnabled !== false && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Scheduled Backup Interval *
+                  </label>
+                  <select
+                    value={formData.autoBackupIntervalMinutes || 60}
+                    onChange={e => handleChange('autoBackupIntervalMinutes', Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm font-bold border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value={15}>Every 15 Minutes (High-Volume Counter)</option>
+                    <option value={30}>Every 30 Minutes</option>
+                    <option value={60}>Every 1 Hour (Recommended Standard)</option>
+                    <option value={120}>Every 2 Hours</option>
+                    <option value={240}>Every 4 Hours (Half-Shift)</option>
+                  </select>
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    Countdown timer runs in the top bar while the application is open.
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    When Scheduled Interval Reaches Zero
+                  </label>
+                  <select
+                    value={formData.autoBackupMode || 'prompt'}
+                    onChange={e => handleChange('autoBackupMode', e.target.value as 'prompt' | 'auto_download')}
+                    className="w-full px-3 py-2 text-sm font-bold border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="prompt">Show Backup Reminder Prompt Modal (Save .SQLITE / .JSON or Snooze)</option>
+                    <option value="auto_download">Automatically Download .SQLITE Snapshot to PC + Show Notification</option>
+                  </select>
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    Choose between an interactive reminder dialog or silent automatic file download.
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* Save Button */}
         <div className="flex justify-end">
           <button
@@ -855,6 +971,39 @@ export const CompanySettingsView: React.FC<Props> = ({ settings, onSettingsUpdat
             >
               <RefreshCw className="w-4 h-4" />
               <span>Reset to Demo Data</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Live Server & Cloud JSON Card */}
+        <div className="p-4 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-xl border border-slate-700 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-xs text-white">Live Server & Cloud Deployment (live-server.config.json)</span>
+              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded font-bold uppercase">
+                Ready
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300 mt-1 max-w-2xl leading-relaxed">
+              Export production JSON configs, Docker Compose, Nginx proxy files, and PM2 scripts to run Sri Murugan TMS on any online VPS or live cloud server.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => api.downloadLiveServerConfig()}
+              className="flex items-center gap-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download live-server.config.json</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => api.downloadLiveServerDeployPack()}
+              className="flex items-center gap-1.5 py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Deploy Pack (JSON)</span>
             </button>
           </div>
         </div>
