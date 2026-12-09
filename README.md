@@ -7,7 +7,7 @@ A complete, full-stack transport management web application built for **Sri Muru
 ## 🌟 Key Features
 
 1. **Centralized LR Entry & Automatic 4 Copies**:
-   - Enter LR details once; automatically creates unique LR numbers (`SMT-2026-0001`), saves to SQLite database, updates party ledgers, and generates all four copies.
+   - Enter LR details once; automatically creates unique LR numbers (`SMT-2026-0001`), saves to your MySQL database, updates party ledgers, and generates all four copies.
    - Exact structural replication of the reference `Transport.pdf` (Company header, LR No / Date / Vehicle / From / To grid, Consignor / Consignee boxes, Goods item table with packages & weight, Invoice & Payment split, Legal carriage declaration, and 3 signature blocks).
 
 2. **Multi-Item Goods Calculation**:
@@ -35,7 +35,7 @@ A complete, full-stack transport management web application built for **Sri Muru
 
 6. **Company Settings & Database Backup**:
    - Configure company name, registered address, phones, GSTIN, and default terms.
-   - Download complete database backups as JSON/SQLite.
+   - Download complete database backups as MySQL (`.sql`) or JSON archives.
    - Restore database from backup archive or reset to initial factory demo data.
 
 7. **Role-Based Access Control**:
@@ -48,13 +48,24 @@ A complete, full-stack transport management web application built for **Sri Muru
 
 ### Prerequisites
 - Node.js (v18 or higher recommended)
-- npm or bun
+- npm
+- MySQL 8.0 / MariaDB (or XAMPP / WAMP local MySQL server)
 
-### 1. Installation
+### 1. Installation & MySQL Configuration
 In Windows PowerShell or terminal:
 ```powershell
 npm install
 ```
+Copy `.env.example` to `.env` and set your local MySQL credentials:
+```env
+MYSQL_HOST="127.0.0.1"
+MYSQL_PORT="3306"
+MYSQL_USER="root"
+MYSQL_PASSWORD="your_mysql_password"
+MYSQL_DATABASE="sri_murugan_tms"
+MYSQL_AUTO_SYNC="true"
+```
+On startup, the server automatically connects to MySQL, creates the `sri_murugan_tms` database and all 13 InnoDB tables if they do not exist, and keeps them synchronized.
 
 ### 2. Development Mode
 Run the Express full-stack server with Vite middleware:
@@ -73,11 +84,11 @@ npm start
 
 ## 🗄️ Database & Persistence Architecture
 
-- **SQLite Engine**: Powered by persistent SQLite (`data/transport.sqlite`) with structured JSON synchronization (`data/transport_data.json`).
-- **Persistence**: Database state survives application restarts, server reboots, and refreshes.
+- **MySQL Engine (`mysql2`)**: Primary relational storage across 13 InnoDB tables in `sri_murugan_tms`, with transactional parameterized sync and an auto-generated `data/sri_murugan_transport_mysql.sql` dump.
+- **Local Mirror Resilience**: Maintains a JSON mirror (`data/transport_data.json`) so the app continues operating even if your local MySQL service is temporarily stopped, and syncs once reconnected.
 - **Transactions**: Payment entries, LR edits, and status updates maintain consistency across all master registries and customer ledgers.
 - **Backup & Restore**:
-  - Export: Click **Company Settings** → **Download JSON Backup**.
+  - Export: Click **Company Settings** → **Download MySQL (.SQL)** or **Download JSON Backup**.
   - Restore: Click **Company Settings** → **Upload & Restore**.
 
 ---

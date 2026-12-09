@@ -243,7 +243,7 @@ export default function App() {
     useEffect(() => {
         setSecondsUntilNextBackup(activeIntervalMinutes * 60);
     }, [activeIntervalMinutes]);
-    // Continuous Background Auto-Save Loop (flushes state to local disk & SQLite every 2 minutes)
+    // Continuous Background Auto-Save Loop (syncs status with MySQL & local disk every 2 minutes)
     useEffect(() => {
         if (!isAuth || !isBackgroundAutoSaveEnabled)
             return;
@@ -267,8 +267,8 @@ export default function App() {
                     // Interval reached zero: update auto-save timestamp & trigger scheduled action
                     setLastAutoSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
                     if (settings?.autoBackupMode === 'auto_download') {
-                        api.exportSqliteDatabase().then(() => {
-                            triggerShortcutToast('Auto-Backup', 'Saved .SQLITE Snapshot to Local Disk');
+                        api.downloadMySqlDump().then(() => {
+                            triggerShortcutToast('Auto-Backup', 'Saved MySQL .SQL Snapshot to Local Disk');
                         }).catch(() => { });
                     }
                     else {

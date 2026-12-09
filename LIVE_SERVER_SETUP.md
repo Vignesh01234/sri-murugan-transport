@@ -30,7 +30,7 @@ This guide describes how to run and configure the application on a live cloud se
 The server reads from `live-server.config.json` at startup. You can customize:
 - `server.port`: Default `3000` (or pass `PORT=8080`).
 - `server.host`: `0.0.0.0` allows connections from all external interfaces.
-- `database.engine`: `"dual"` (SQLite local disk + MySQL live sync), `"sqlite"`, or `"mysql"`.
+- `database.engine`: `"mysql"` (connects directly to MySQL 8.0 / MariaDB via `mysql2`, with credentials supplied via `.env` environment variables `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`).
 - `liveServer.publicUrl`: Your live domain or public IP (e.g., `https://tms.srimurugantransport.com`).
 - `liveServer.autoSaveIntervalMinutes`: Interval for scheduled background state backups.
 

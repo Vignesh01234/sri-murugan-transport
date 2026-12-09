@@ -627,7 +627,7 @@ export const CompanySettingsView = ({ settings, onSettingsUpdated, onTriggerSche
                     Enable Scheduled Local Disk Backup Prompt
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Reminds staff at regular intervals (e.g. every 1 hour) to save an external `.sqlite` or `.json` backup file onto the PC hard drive.
+                    Reminds staff at regular intervals (e.g. every 1 hour) to save an external `.sql` (MySQL) or `.json` backup file onto the PC hard drive.
                   </p>
                 </div>
                 <input type="checkbox" checked={formData.autoBackupEnabled !== false} onChange={e => handleChange('autoBackupEnabled', e.target.checked)} className="mt-0.5 h-4 w-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"/>
@@ -656,8 +656,8 @@ export const CompanySettingsView = ({ settings, onSettingsUpdated, onTriggerSche
                     When Scheduled Interval Reaches Zero
                   </label>
                   <select value={formData.autoBackupMode || 'prompt'} onChange={e => handleChange('autoBackupMode', e.target.value)} className="w-full px-3 py-2 text-sm font-bold border border-slate-300 rounded-lg bg-white">
-                    <option value="prompt">Show Backup Reminder Prompt Modal (Save .SQLITE / .JSON or Snooze)</option>
-                    <option value="auto_download">Automatically Download .SQLITE Snapshot to PC + Show Notification</option>
+                    <option value="prompt">Show Backup Reminder Prompt Modal (Save MySQL .SQL / .JSON or Snooze)</option>
+                    <option value="auto_download">Automatically Download MySQL (.SQL) Snapshot to PC + Show Notification</option>
                   </select>
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
                     Choose between an interactive reminder dialog or silent automatic file download.
@@ -684,7 +684,7 @@ export const CompanySettingsView = ({ settings, onSettingsUpdated, onTriggerSche
               Database Maintenance, Backup & Demo Restore
             </h2>
             <p className="text-xs text-slate-500">
-              Download complete SQLite / JSON archives for off-site backup or restore from file.
+              Download complete MySQL (.SQL) / JSON archives for off-site backup or restore from file.
             </p>
           </div>
           <ShieldCheck className="w-5 h-5 text-emerald-600"/>

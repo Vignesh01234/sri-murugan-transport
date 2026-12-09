@@ -1051,9 +1051,8 @@ export const api = {
             { tableName: 'users', rowCount: users.length, columns: ['id', 'username', 'name', 'role', 'active'], mysqlDdl: 'CREATE TABLE users (...);', description: 'Offline System Operators, Roles & Access Credentials' }
         ];
         return {
-            engine: 'Offline Local SQL Engine',
-            sqliteFile: 'data/transport.sqlite',
-            sqliteSizeBytes: 65536,
+            engine: 'MySQL 8.0 / MariaDB Server (mysql2)',
+            mysqlConnected: false,
             mysqlDumpFile: 'data/sri_murugan_transport_mysql.sql',
             mysqlDumpSizeBytes: 42800,
             jsonMirrorFile: 'data/transport_data.json',
@@ -1067,7 +1066,7 @@ export const api = {
                 user: 'root',
                 password: '',
                 database: 'sri_murugan_tms',
-                autoSync: false,
+                autoSync: true,
                 lastSyncStatus: 'disconnected'
             },
             lanInfo: {
@@ -1126,6 +1125,7 @@ export const api = {
         return res.json();
     },
     async downloadMySqlDump() {
+        const filename = `sri_murugan_transport_mysql_${new Date().toISOString().split('T')[0]}.sql`;
         try {
             const res = await fetch('/api/download/mysql-dump');
             if (res.ok) {
@@ -1133,12 +1133,12 @@ export const api = {
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `sri_murugan_transport_mysql_${new Date().toISOString().split('T')[0]}.sql`;
+                a.download = filename;
                 document.body.appendChild(a);
                 a.click();
                 a.remove();
                 URL.revokeObjectURL(url);
-                return;
+                return { filename, sizeBytes: blob.size };
             }
         }
         catch { }
@@ -1155,64 +1155,12 @@ export const api = {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `sri_murugan_transport_mysql_${new Date().toISOString().split('T')[0]}.sql`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-    },
-    async exportSqliteDatabase() {
-        const dateStr = new Date().toISOString().split('T')[0];
-        const filename = `sri_murugan_transport_${dateStr}.sqlite`;
-        try {
-            const res = await fetch('/api/sql/export-sqlite', {
-                method: 'POST',
-                headers: getHeaders()
-            });
-            if (res.ok) {
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                URL.revokeObjectURL(url);
-                return { filename, sizeBytes: blob.size };
-            }
-        }
-        catch { }
-        // Fallback to GET endpoint
-        const res = await fetch('/api/download/sqlite-db');
-        if (!res.ok) {
-            throw new Error('Failed to export SQLite database file');
-        }
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
         a.download = filename;
         document.body.appendChild(a);
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
         return { filename, sizeBytes: blob.size };
-    },
-    async importSqliteDatabase(base64Data, mode = 'merge') {
-        const res = await fetch('/api/sql/import-sqlite', {
-            method: 'POST',
-            headers: getHeaders(),
-            body: JSON.stringify({ base64Data, mode })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-            throw new Error(data.error || 'Failed to import and merge SQLite file');
-        }
-        if (data.state) {
-            updateLocalCache(data.state);
-        }
-        return data;
     },
     // --- Live Server & Cloud JSON API ---
     async getLiveServerConfig() {

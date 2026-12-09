@@ -1,20 +1,32 @@
-import initSqlJs from 'sql.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { DEFAULT_PRINT_FIELD_CONFIG } from '../src/types/index.js';
-import { syncAllTablesToSqlite, generateMySqlDumpFile, getMySqlConfig, saveMySqlConfig, testMySqlConnection, syncPushToMySql, syncPullFromMySql, MYSQL_TABLES_DDL, getOfflineServerLanInfo, MYSQL_DUMP_FILE } from './mysqlEngine.js';
+import {
+    generateMySqlDumpFile,
+    getMySqlConfig,
+    saveMySqlConfig,
+    testMySqlConnection,
+    syncPushToMySql,
+    syncPullFromMySql,
+    initMySqlDatabase,
+    executeSqlConsoleQuery,
+    getTableRowsFromState,
+    isMySqlConnected,
+    TABLE_COLUMNS,
+    MYSQL_TABLES_DDL,
+    getOfflineServerLanInfo,
+    MYSQL_DUMP_FILE
+} from './mysqlEngine.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, '../data');
-const DB_FILE = path.join(DATA_DIR, 'transport.sqlite');
 const MIRROR_JSON = path.join(DATA_DIR, 'transport_data.json');
 // Ensure directory exists
 if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
 }
-let db;
-let SQL;
+let mysqlSyncQueue = Promise.resolve();
 export const DEFAULT_SETTINGS = {
     companyName: 'SRI MURUGAN TRANSPORT',
     address: 'No. 14/B, G.S.T. Road, Guindy Industrial Estate, Chennai - 600032',
@@ -408,21 +420,10 @@ export const INITIAL_PACKAGE_TYPES = [
     { id: 'pkg-14', name: 'Wooden Boxes', code: 'WBX', description: 'Reinforced timber enclosure for sensitive items', active: true }
 ];
 let appState;
-// Initialize SQLite & State
+// Initialize MySQL & Local JSON Mirror State
 export async function initDatabase() {
     try {
-        SQL = await initSqlJs();
-        let fileBuffer = null;
-        if (fs.existsSync(DB_FILE)) {
-            fileBuffer = fs.readFileSync(DB_FILE);
-            db = new SQL.Database(fileBuffer);
-        }
-        else {
-            db = new SQL.Database();
-        }
-        // Create relational schema in SQLite
-        createSqliteSchema();
-        // Check if JSON mirror or SQLite tables have data
+        // 1. Load local JSON mirror if available, else seed defaults
         if (fs.existsSync(MIRROR_JSON)) {
             try {
                 const raw = fs.readFileSync(MIRROR_JSON, 'utf-8');
@@ -438,73 +439,25 @@ export async function initDatabase() {
         else {
             seedInitialState();
         }
-        persistDatabase();
-        console.log('Database initialized successfully with SQLite & Disk persistence.');
+        // 2. Connect to local MySQL Server (loads existing MySQL data or creates schema & seeds it)
+        const mysqlInit = await initMySqlDatabase(appState);
+        if (mysqlInit.loadedFromMySql && mysqlInit.state) {
+            appState = mysqlInit.state;
+            if (!appState.packageTypes || !Array.isArray(appState.packageTypes) || appState.packageTypes.length === 0) {
+                appState.packageTypes = [...INITIAL_PACKAGE_TYPES];
+            }
+        }
+        // 3. Save mirror & MySQL dump without triggering an extra redundant push
+        persistDatabase(true);
+        console.log(mysqlInit.connected
+            ? 'Database initialized successfully with MySQL Server & local mirror.'
+            : 'Database initialized in local mirror mode (waiting for local MySQL server).');
     }
     catch (err) {
-        console.error('Error initializing SQLite database:', err);
+        console.error('Error initializing MySQL database:', err);
         seedInitialState();
-        persistDatabase();
+        persistDatabase(true);
     }
-}
-function createSqliteSchema() {
-    db.run(`
-    CREATE TABLE IF NOT EXISTS lrs (
-      id TEXT PRIMARY KEY,
-      lr_number TEXT UNIQUE NOT NULL,
-      lr_date TEXT NOT NULL,
-      vehicle_number TEXT NOT NULL,
-      from_city TEXT NOT NULL,
-      to_city TEXT NOT NULL,
-      status TEXT NOT NULL,
-      consignor_name TEXT NOT NULL,
-      consignee_name TEXT NOT NULL,
-      grand_total REAL NOT NULL,
-      paid_amount REAL NOT NULL,
-      balance_due REAL NOT NULL,
-      payment_type TEXT NOT NULL,
-      payment_status TEXT NOT NULL,
-      data_json TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS parties (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      business_name TEXT,
-      phone TEXT,
-      city TEXT,
-      gstin TEXT,
-      data_json TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS payments (
-      id TEXT PRIMARY KEY,
-      lr_id TEXT NOT NULL,
-      lr_number TEXT NOT NULL,
-      party_name TEXT NOT NULL,
-      amount REAL NOT NULL,
-      payment_date TEXT NOT NULL,
-      data_json TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS expenses (
-      id TEXT PRIMARY KEY,
-      expense_date TEXT NOT NULL,
-      category TEXT NOT NULL,
-      amount REAL NOT NULL,
-      data_json TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS audit_logs (
-      id TEXT PRIMARY KEY,
-      action TEXT NOT NULL,
-      entity_type TEXT NOT NULL,
-      entity_id TEXT NOT NULL,
-      details TEXT NOT NULL,
-      performed_by TEXT NOT NULL,
-      timestamp TEXT NOT NULL
-    );
-  `);
 }
 function seedInitialState() {
     appState = {
@@ -522,26 +475,26 @@ function seedInitialState() {
         packageTypes: [...INITIAL_PACKAGE_TYPES]
     };
 }
-export function persistDatabase() {
+export function persistDatabase(skipMySqlPush = false) {
     try {
-        // 1. Write structured JSON mirror for lightning-fast querying & backup
+        // 1. Write structured JSON mirror for instant reads & offline resilience
         fs.writeFileSync(MIRROR_JSON, JSON.stringify(appState, null, 2), 'utf-8');
-        // 2. Synchronize all 13 relational tables to embedded SQLite engine
-        if (db) {
-            syncAllTablesToSqlite(db, appState);
-            // Export binary SQLite database to disk
-            const binaryArray = db.export();
-            const buffer = Buffer.from(binaryArray);
-            fs.writeFileSync(DB_FILE, buffer);
-        }
-        // 3. Auto-generate standard MySQL 8.0 / MariaDB .sql database dump file on disk
+        // 2. Auto-generate standard MySQL 8.0 / MariaDB .sql database dump file on disk
         const mysqlCfg = getMySqlConfig();
         generateMySqlDumpFile(appState, mysqlCfg.database || 'sri_murugan_tms');
-        // 4. If live MySQL Server Auto-Sync is enabled, push asynchronously
-        if (mysqlCfg.autoSync) {
-            syncPushToMySql(appState, mysqlCfg).catch(err => {
-                console.warn('Auto-sync to MySQL Server skipped:', err.message);
-            });
+        // 3. Serialize live MySQL Server auto-sync pushes so rapid writes never race
+        if (!skipMySqlPush && mysqlCfg.autoSync) {
+            const snapshot = JSON.parse(JSON.stringify(appState));
+            mysqlSyncQueue = mysqlSyncQueue
+                .then(() => syncPushToMySql(snapshot, mysqlCfg))
+                .then((res) => {
+                    if (!res?.success && res?.error) {
+                        console.warn('Auto-sync to MySQL Server skipped:', res.error);
+                    }
+                })
+                .catch(err => {
+                    console.warn('Auto-sync to MySQL Server skipped:', err.message);
+                });
         }
     }
     catch (err) {
@@ -1264,370 +1217,7 @@ export const DB = {
         this.addAuditLog('Backup Restored', 'System', 'system', 'Restored complete database from backup archive', user);
         persistDatabase();
     },
-    // --- SQL & MySQL Server Management ---
-    getSqliteFilePath() {
-        if (db) {
-            syncAllTablesToSqlite(db, appState);
-            const binaryArray = db.export();
-            fs.writeFileSync(DB_FILE, Buffer.from(binaryArray));
-        }
-        return DB_FILE;
-    },
-    exportSqliteBuffer() {
-        if (!db && SQL) {
-            db = new SQL.Database();
-        }
-        if (db) {
-            syncAllTablesToSqlite(db, appState);
-            const binaryArray = db.export();
-            const buffer = Buffer.from(binaryArray);
-            fs.writeFileSync(DB_FILE, buffer);
-            return buffer;
-        }
-        if (fs.existsSync(DB_FILE)) {
-            return fs.readFileSync(DB_FILE);
-        }
-        throw new Error('SQLite database engine is not initialized');
-    },
-    importSqliteBuffer(base64Data, user = 'Admin', mode = 'merge') {
-        if (!SQL) {
-            throw new Error('SQLite engine is not ready');
-        }
-        const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
-        const buffer = Buffer.from(cleanBase64, 'base64');
-        // Verify SQLite3 header magic bytes ("SQLite format 3")
-        const headerStr = buffer.subarray(0, 15).toString('utf-8');
-        if (!headerStr.startsWith('SQLite format 3')) {
-            throw new Error('Invalid file: Not a valid SQLite 3 database binary (.sqlite / .db)');
-        }
-        const importedDb = new SQL.Database(buffer);
-        // Helper to read all rows from a table as key-value objects
-        const readRawRows = (tableName) => {
-            try {
-                const res = importedDb.exec(`SELECT * FROM ${tableName}`);
-                if (res && res[0] && Array.isArray(res[0].values)) {
-                    const cols = res[0].columns;
-                    return res[0].values.map((vals) => {
-                        const obj = {};
-                        cols.forEach((col, i) => {
-                            obj[col] = vals[i];
-                        });
-                        return obj;
-                    });
-                }
-            }
-            catch { }
-            return [];
-        };
-        // Parse data_json if present, and overlay any edited relational columns
-        const parseTableObjects = (tableName, mapRelational) => {
-            const rawRows = readRawRows(tableName);
-            const list = [];
-            for (const row of rawRows) {
-                let baseObj = {};
-                if (row.data_json && typeof row.data_json === 'string') {
-                    try {
-                        baseObj = JSON.parse(row.data_json);
-                    }
-                    catch { }
-                }
-                list.push(mapRelational(row, baseObj));
-            }
-            return list;
-        };
-        // Read lr_items grouped by lr_id so relational LR rows also get their items
-        const rawLrItems = readRawRows('lr_items');
-        const itemsByLrId = {};
-        for (const r of rawLrItems) {
-            const lrId = String(r.lr_id || '');
-            if (!lrId)
-                continue;
-            if (!itemsByLrId[lrId])
-                itemsByLrId[lrId] = [];
-            itemsByLrId[lrId].push({
-                id: String(r.id || `itm-${Date.now()}`),
-                serialNo: Number(r.serial_no) || itemsByLrId[lrId].length + 1,
-                description: String(r.description || ''),
-                packageType: String(r.package_type || 'Carton Box'),
-                packages: Number(r.packages) || 0,
-                weight: Number(r.weight) || 0,
-                rate: Number(r.rate) || 0,
-                rateBasis: r.rate_basis || 'per_pkg',
-                amount: Number(r.amount) || 0
-            });
-        }
-        const importedSettings = parseTableObjects('company_settings', (r, base) => ({
-            ...DEFAULT_SETTINGS,
-            ...base,
-            companyName: r.company_name ? String(r.company_name) : (base?.companyName || DEFAULT_SETTINGS.companyName),
-            tagline: r.tagline !== undefined ? String(r.tagline) : base?.tagline,
-            address: r.address ? String(r.address) : (base?.address || DEFAULT_SETTINGS.address),
-            phone: r.phone ? String(r.phone) : (base?.phone || DEFAULT_SETTINGS.phone),
-            email: r.email ? String(r.email) : (base?.email || DEFAULT_SETTINGS.email),
-            gstin: r.gstin ? String(r.gstin) : (base?.gstin || DEFAULT_SETTINGS.gstin),
-            lrPrefix: r.lr_prefix ? String(r.lr_prefix) : (base?.lrPrefix || DEFAULT_SETTINGS.lrPrefix),
-            nextLrNumber: Number(r.next_lr_number) || base?.nextLrNumber || DEFAULT_SETTINGS.nextLrNumber
-        }));
-        const importedUsers = parseTableObjects('users', (r, base) => ({
-            id: String(r.id || base?.id || `usr-${Date.now()}`),
-            username: String(r.username || base?.username || 'staff'),
-            name: String(r.name || base?.name || 'User'),
-            role: (r.role || base?.role || 'Booking Staff'),
-            phone: String(r.phone ?? base?.phone ?? ''),
-            email: String(r.email ?? base?.email ?? ''),
-            active: r.active !== undefined ? Boolean(Number(r.active)) : (base?.active ?? true)
-        }));
-        const importedCities = parseTableObjects('cities', (r, base) => ({
-            id: String(r.id || base?.id || `cty-${Date.now()}`),
-            name: String(r.name || base?.name || ''),
-            state: String(r.state || base?.state || 'Tamil Nadu'),
-            pincode: String(r.pincode ?? base?.pincode ?? ''),
-            active: r.active !== undefined ? Boolean(Number(r.active)) : (base?.active ?? true)
-        }));
-        const importedVehicles = parseTableObjects('vehicles', (r, base) => ({
-            id: String(r.id || base?.id || `veh-${Date.now()}`),
-            vehicleNumber: String(r.vehicle_number || base?.vehicleNumber || ''),
-            vehicleType: String(r.vehicle_type || base?.vehicleType || 'Lorry'),
-            capacity: String(r.capacity ?? base?.capacity ?? ''),
-            ownerName: String(r.owner_name ?? base?.ownerName ?? ''),
-            ownerPhone: String(r.owner_phone ?? base?.ownerPhone ?? ''),
-            insuranceExpiry: String(r.insurance_expiry ?? base?.insuranceExpiry ?? ''),
-            fitnessExpiry: String(r.fitness_expiry ?? base?.fitnessExpiry ?? ''),
-            active: r.active !== undefined ? Boolean(Number(r.active)) : (base?.active ?? true),
-            createdAt: base?.createdAt || new Date().toISOString().split('T')[0]
-        }));
-        const importedDrivers = parseTableObjects('drivers', (r, base) => ({
-            id: String(r.id || base?.id || `drv-${Date.now()}`),
-            name: String(r.name || base?.name || ''),
-            phone: String(r.phone || base?.phone || ''),
-            licenseNumber: String(r.license_number ?? base?.licenseNumber ?? ''),
-            licenseExpiry: String(r.license_expiry ?? base?.licenseExpiry ?? ''),
-            address: base?.address || '',
-            assignedVehicle: String(r.assigned_vehicle ?? base?.assignedVehicle ?? ''),
-            active: r.active !== undefined ? Boolean(Number(r.active)) : (base?.active ?? true),
-            createdAt: base?.createdAt || new Date().toISOString().split('T')[0]
-        }));
-        const importedRoutes = parseTableObjects('routes', (r, base) => ({
-            id: String(r.id || base?.id || `rt-${Date.now()}`),
-            name: String(r.name || base?.name || ''),
-            fromCity: String(r.from_city || base?.fromCity || ''),
-            toCity: String(r.to_city || base?.toCity || ''),
-            standardFreightRate: Number(r.standard_freight_rate ?? base?.standardFreightRate ?? 0),
-            transitTime: String(r.transit_time ?? base?.transitTime ?? ''),
-            active: r.active !== undefined ? Boolean(Number(r.active)) : (base?.active ?? true)
-        }));
-        const importedPackageTypes = parseTableObjects('package_types', (r, base) => ({
-            id: String(r.id || base?.id || `pkg-${Date.now()}`),
-            name: String(r.name || base?.name || ''),
-            code: String(r.code ?? base?.code ?? ''),
-            description: String(r.description ?? base?.description ?? ''),
-            active: r.active !== undefined ? Boolean(Number(r.active)) : (base?.active ?? true)
-        }));
-        const importedParties = parseTableObjects('parties', (r, base) => ({
-            id: String(r.id || base?.id || `pty-${Date.now()}`),
-            name: String(r.name || base?.name || ''),
-            businessName: String(r.business_name ?? base?.businessName ?? ''),
-            customerType: (r.customer_type || base?.customerType || 'Both'),
-            phone: String(r.phone ?? base?.phone ?? ''),
-            email: String(r.email ?? base?.email ?? ''),
-            address: base?.address || '',
-            city: String(r.city ?? base?.city ?? ''),
-            state: String(r.state ?? base?.state ?? 'Tamil Nadu'),
-            pincode: String(r.pincode ?? base?.pincode ?? ''),
-            gstin: String(r.gstin ?? base?.gstin ?? ''),
-            openingBalance: Number(r.opening_balance ?? base?.openingBalance ?? 0),
-            active: r.active !== undefined ? Boolean(Number(r.active)) : (base?.active ?? true),
-            createdAt: base?.createdAt || new Date().toISOString().split('T')[0]
-        }));
-        const importedLRs = parseTableObjects('lrs', (r, base) => {
-            const id = String(r.id || base?.id || `lr-${Date.now()}`);
-            const items = itemsByLrId[id] || base?.items || [];
-            return {
-                ...base,
-                id,
-                lrNumber: String(r.lr_number || base?.lrNumber || ''),
-                lrDate: String(r.lr_date || base?.lrDate || new Date().toISOString().split('T')[0]),
-                vehicleNumber: String(r.vehicle_number ?? base?.vehicleNumber ?? ''),
-                fromCity: String(r.from_city || base?.fromCity || ''),
-                toCity: String(r.to_city || base?.toCity || ''),
-                status: (r.status || base?.status || 'Booked'),
-                consignorName: String(r.consignor_name || base?.consignorName || ''),
-                consigneeName: String(r.consignee_name || base?.consigneeName || ''),
-                consignorAddress: base?.consignorAddress || '',
-                consignorCity: base?.consignorCity || String(r.from_city || ''),
-                consignorState: base?.consignorState || 'Tamil Nadu',
-                consignorPincode: base?.consignorPincode || '',
-                consignorPhone: base?.consignorPhone || '',
-                consignorGstin: base?.consignorGstin || '',
-                consigneeAddress: base?.consigneeAddress || '',
-                consigneeCity: base?.consigneeCity || String(r.to_city || ''),
-                consigneeState: base?.consigneeState || 'Tamil Nadu',
-                consigneePincode: base?.consigneePincode || '',
-                consigneePhone: base?.consigneePhone || '',
-                consigneeGstin: base?.consigneeGstin || '',
-                items,
-                totalPackages: Number(r.total_packages ?? base?.totalPackages ?? 0),
-                totalWeight: Number(r.total_weight ?? base?.totalWeight ?? 0),
-                freightAmount: Number(r.freight_amount ?? base?.freightAmount ?? 0),
-                loadingCharges: base?.loadingCharges ?? 0,
-                unloadingCharges: base?.unloadingCharges ?? 0,
-                otherCharges: base?.otherCharges ?? 0,
-                hamaliCharges: base?.hamaliCharges ?? 0,
-                additionalCharges: base?.additionalCharges ?? 0,
-                discount: base?.discount ?? 0,
-                gstApplicable: base?.gstApplicable ?? false,
-                gstRate: base?.gstRate ?? 5,
-                gstAmount: base?.gstAmount ?? 0,
-                grandTotal: Number(r.grand_total ?? base?.grandTotal ?? 0),
-                paidAmount: Number(r.paid_amount ?? base?.paidAmount ?? 0),
-                balanceDue: Number(r.balance_due ?? base?.balanceDue ?? 0),
-                paymentType: (r.payment_type || base?.paymentType || 'To Pay'),
-                paymentStatus: (r.payment_status || base?.paymentStatus || 'Unpaid'),
-                invoiceNumber: String(r.invoice_number ?? base?.invoiceNumber ?? ''),
-                ewayBillNumber: String(r.eway_bill_number ?? base?.ewayBillNumber ?? ''),
-                bookingBranch: base?.bookingBranch || 'Main Branch',
-                deliveryBranch: base?.deliveryBranch || 'Destination Branch',
-                bookingStaff: String(r.booking_staff ?? base?.bookingStaff ?? 'Staff'),
-                createdAt: String(r.created_at || base?.createdAt || new Date().toISOString()),
-                updatedAt: base?.updatedAt || new Date().toISOString()
-            };
-        });
-        const importedPayments = parseTableObjects('payments', (r, base) => ({
-            id: String(r.id || base?.id || `pay-${Date.now()}`),
-            lrId: String(r.lr_id || base?.lrId || ''),
-            lrNumber: String(r.lr_number || base?.lrNumber || ''),
-            partyId: base?.partyId,
-            partyName: String(r.party_name || base?.partyName || ''),
-            paymentDate: String(r.payment_date || base?.paymentDate || new Date().toISOString().split('T')[0]),
-            amount: Number(r.amount ?? base?.amount ?? 0),
-            paymentMethod: (r.payment_method || base?.paymentMethod || 'Cash'),
-            transactionRef: String(r.transaction_ref ?? base?.transactionRef ?? ''),
-            receivedBy: String(r.received_by ?? base?.receivedBy ?? 'Staff'),
-            remarks: base?.remarks || '',
-            createdAt: base?.createdAt || new Date().toISOString()
-        }));
-        const importedExpenses = parseTableObjects('expenses', (r, base) => ({
-            id: String(r.id || base?.id || `exp-${Date.now()}`),
-            expenseDate: String(r.expense_date || base?.expenseDate || new Date().toISOString().split('T')[0]),
-            category: (r.category || base?.category || 'Miscellaneous'),
-            description: String(r.description || base?.description || ''),
-            amount: Number(r.amount ?? base?.amount ?? 0),
-            vehicleNumber: String(r.vehicle_number ?? base?.vehicleNumber ?? ''),
-            route: String(r.route ?? base?.route ?? ''),
-            paymentMethod: (r.payment_method || base?.paymentMethod || 'Cash'),
-            referenceNumber: base?.referenceNumber || '',
-            remarks: base?.remarks || '',
-            createdAt: base?.createdAt || new Date().toISOString()
-        }));
-        try {
-            importedDb.close();
-        }
-        catch { }
-        const summaryByTable = {};
-        let recordsAdded = 0;
-        let recordsUpdated = 0;
-        // Generic smart-merge helper by unique matcher
-        const mergeCollection = (tableName, currentList, incomingList, isSameEntity) => {
-            let added = 0;
-            let updated = 0;
-            const merged = [...currentList];
-            for (const incoming of incomingList) {
-                const existingIdx = merged.findIndex(item => isSameEntity(item, incoming));
-                if (existingIdx >= 0) {
-                    merged[existingIdx] = { ...merged[existingIdx], ...incoming };
-                    updated++;
-                }
-                else {
-                    merged.push(incoming);
-                    added++;
-                }
-            }
-            summaryByTable[tableName] = { added, updated };
-            recordsAdded += added;
-            recordsUpdated += updated;
-            return merged;
-        };
-        if (mode === 'replace') {
-            appState = {
-                settings: importedSettings[0] || appState.settings,
-                users: importedUsers.length > 0 ? importedUsers : appState.users,
-                cities: importedCities.length > 0 ? importedCities : appState.cities,
-                vehicles: importedVehicles,
-                drivers: importedDrivers,
-                routes: importedRoutes,
-                packageTypes: importedPackageTypes.length > 0 ? importedPackageTypes : appState.packageTypes,
-                parties: importedParties,
-                lrs: importedLRs,
-                payments: importedPayments,
-                expenses: importedExpenses,
-                auditLogs: appState.auditLogs
-            };
-            recordsAdded =
-                importedUsers.length + importedCities.length + importedVehicles.length +
-                    importedDrivers.length + importedRoutes.length + importedPackageTypes.length +
-                    importedParties.length + importedLRs.length + importedPayments.length + importedExpenses.length;
-        }
-        else {
-            // SMART MERGE MODE
-            const mergedUsers = mergeCollection('users', appState.users, importedUsers, (a, b) => a.id === b.id || a.username.toLowerCase() === b.username.toLowerCase());
-            const mergedCities = mergeCollection('cities', appState.cities, importedCities, (a, b) => a.id === b.id || a.name.toLowerCase() === b.name.toLowerCase());
-            const mergedVehicles = mergeCollection('vehicles', appState.vehicles, importedVehicles, (a, b) => a.id === b.id || a.vehicleNumber.replace(/\s+/g, '').toLowerCase() === b.vehicleNumber.replace(/\s+/g, '').toLowerCase());
-            const mergedDrivers = mergeCollection('drivers', appState.drivers, importedDrivers, (a, b) => a.id === b.id || (Boolean(a.licenseNumber) && a.licenseNumber.toLowerCase() === b.licenseNumber.toLowerCase()) || a.name.toLowerCase() === b.name.toLowerCase());
-            const mergedRoutes = mergeCollection('routes', appState.routes, importedRoutes, (a, b) => a.id === b.id || a.name.toLowerCase() === b.name.toLowerCase());
-            const mergedPackageTypes = mergeCollection('package_types', appState.packageTypes || INITIAL_PACKAGE_TYPES, importedPackageTypes, (a, b) => a.id === b.id || a.name.toLowerCase() === b.name.toLowerCase());
-            const mergedParties = mergeCollection('parties', appState.parties, importedParties, (a, b) => a.id === b.id || a.name.toLowerCase() === b.name.toLowerCase());
-            const mergedLRs = mergeCollection('lrs', appState.lrs, importedLRs, (a, b) => a.id === b.id || a.lrNumber.toLowerCase() === b.lrNumber.toLowerCase());
-            const mergedPayments = mergeCollection('payments', appState.payments, importedPayments, (a, b) => a.id === b.id || (a.lrNumber === b.lrNumber && a.paymentDate === b.paymentDate && a.amount === b.amount && a.transactionRef === b.transactionRef));
-            const mergedExpenses = mergeCollection('expenses', appState.expenses, importedExpenses, (a, b) => a.id === b.id || (a.expenseDate === b.expenseDate && a.category === b.category && a.amount === b.amount && a.description === b.description));
-            // Reconcile LR payment balances after merging LRs & Payments
-            for (const lr of mergedLRs) {
-                const lrPayments = mergedPayments.filter(p => p.lrId === lr.id || p.lrNumber.toLowerCase() === lr.lrNumber.toLowerCase());
-                if (lrPayments.length > 0) {
-                    const totalPaid = lrPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-                    lr.paidAmount = Math.max(lr.paidAmount || 0, totalPaid);
-                    lr.balanceDue = Math.max(0, (Number(lr.grandTotal) || 0) - lr.paidAmount);
-                    if (lr.paidAmount >= (Number(lr.grandTotal) || 0) && lr.grandTotal > 0) {
-                        lr.paymentStatus = 'Paid';
-                    }
-                    else if (lr.paidAmount > 0) {
-                        lr.paymentStatus = 'Partially Paid';
-                    }
-                }
-            }
-            // Ensure nextLrNumber is at least higher than any imported sequence
-            const incomingNextSeq = importedSettings[0]?.nextLrNumber || 1001;
-            const mergedSettings = {
-                ...appState.settings,
-                nextLrNumber: Math.max(appState.settings.nextLrNumber || 1001, incomingNextSeq)
-            };
-            appState = {
-                settings: mergedSettings,
-                users: mergedUsers,
-                cities: mergedCities,
-                vehicles: mergedVehicles,
-                drivers: mergedDrivers,
-                routes: mergedRoutes,
-                packageTypes: mergedPackageTypes,
-                parties: mergedParties,
-                lrs: mergedLRs,
-                payments: mergedPayments,
-                expenses: mergedExpenses,
-                auditLogs: appState.auditLogs
-            };
-        }
-        const recordsRestored = recordsAdded + recordsUpdated;
-        this.addAuditLog(mode === 'merge' ? 'SQLite Data Merged' : 'SQLite File Restored', 'Database', 'transport.sqlite', `${mode === 'merge' ? 'Merged' : 'Restored'} SQLite database (${recordsAdded} added, ${recordsUpdated} updated)`, user);
-        persistDatabase();
-        return {
-            mode,
-            tablesRestored: Object.keys(MYSQL_TABLES_DDL).length,
-            recordsRestored,
-            recordsAdded,
-            recordsUpdated,
-            summaryByTable,
-            state: appState
-        };
-    },
+    // --- MySQL Server Management ---
     getMySqlDumpFilePath() {
         if (!fs.existsSync(MYSQL_DUMP_FILE)) {
             generateMySqlDumpFile(appState, getMySqlConfig().database);
@@ -1652,81 +1242,22 @@ export const DB = {
         };
         const result = [];
         for (const [tableName, mysqlDdl] of Object.entries(MYSQL_TABLES_DDL)) {
-            let rowCount = 0;
-            let columns = [];
-            if (db) {
-                try {
-                    const countRes = db.exec(`SELECT COUNT(*) FROM ${tableName}`);
-                    rowCount = Number(countRes?.[0]?.values?.[0]?.[0] || 0);
-                    const pragmaRes = db.exec(`PRAGMA table_info(${tableName})`);
-                    if (pragmaRes?.[0]?.values) {
-                        columns = pragmaRes[0].values.map(v => String(v[1]));
-                    }
-                }
-                catch { }
-            }
+            const rows = getTableRowsFromState(tableName, appState);
+            const columns = TABLE_COLUMNS[tableName] || [];
             result.push({
                 tableName,
-                rowCount,
+                rowCount: rows.length,
                 columns,
                 mysqlDdl,
-                description: descriptions[tableName] || 'Relational SQL Table'
+                description: descriptions[tableName] || 'Relational MySQL Table'
             });
         }
         return result;
     },
-    executeSqlQuery(rawQuery) {
-        const start = Date.now();
-        const trimmed = (rawQuery || '').trim();
-        if (!trimmed) {
-            throw new Error('SQL query cannot be empty');
-        }
-        // Translate MySQL convenience commands like SHOW TABLES or DESCRIBE <table> for the embedded engine
-        let translated = trimmed;
-        if (/^SHOW\s+TABLES\s*;?$/i.test(trimmed)) {
-            translated = `SELECT name AS table_name, 'InnoDB / SQL' AS engine FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;`;
-        }
-        else {
-            const descMatch = trimmed.match(/^(?:DESCRIBE|DESC|SHOW\s+COLUMNS\s+FROM)\s+[`"]?([a-zA-Z0-9_]+)[`"]?\s*;?$/i);
-            if (descMatch) {
-                translated = `PRAGMA table_info(${descMatch[1]});`;
-            }
-        }
-        // Prevent destructive DROP/DELETE from accidental console execution unless SELECT/PRAGMA
-        const upper = translated.toUpperCase();
-        if (!upper.startsWith('SELECT') &&
-            !upper.startsWith('PRAGMA') &&
-            !upper.startsWith('WITH') &&
-            !upper.startsWith('EXPLAIN')) {
-            throw new Error('Only SELECT, SHOW TABLES, DESCRIBE, and PRAGMA queries are allowed in the interactive query console.');
-        }
-        if (!db) {
-            throw new Error('Embedded SQL engine is not initialized');
-        }
-        const res = db.exec(translated);
-        const executionTimeMs = Date.now() - start;
-        if (!res || res.length === 0) {
-            return { columns: [], rows: [], rowCount: 0, executionTimeMs };
-        }
-        // Filter out huge data_json column if user ran SELECT * unless explicitly requested
-        const firstResult = res[0];
-        const isSelectStar = /SELECT\s+\*\s+FROM/i.test(translated);
-        let cols = firstResult.columns;
-        let rows = firstResult.values;
-        if (isSelectStar && cols.includes('data_json') && cols.length > 2) {
-            const jsonIdx = cols.indexOf('data_json');
-            cols = cols.filter((_, idx) => idx !== jsonIdx);
-            rows = rows.map(r => r.filter((_, idx) => idx !== jsonIdx));
-        }
-        return {
-            columns: cols,
-            rows,
-            rowCount: rows.length,
-            executionTimeMs
-        };
+    async executeSqlQuery(rawQuery) {
+        return executeSqlConsoleQuery(rawQuery, appState);
     },
     getServerDatabaseStatus(port = 3000) {
-        const sqliteSize = fs.existsSync(DB_FILE) ? fs.statSync(DB_FILE).size : 0;
         const mysqlDumpSize = fs.existsSync(MYSQL_DUMP_FILE) ? fs.statSync(MYSQL_DUMP_FILE).size : 0;
         const jsonSize = fs.existsSync(MIRROR_JSON) ? fs.statSync(MIRROR_JSON).size : 0;
         const mysqlConfig = getMySqlConfig();
@@ -1734,9 +1265,8 @@ export const DB = {
         const tables = this.getSqlTablesMetadata();
         const totalRows = tables.reduce((sum, t) => sum + t.rowCount, 0);
         return {
-            engine: 'Dual SQL Engine (MySQL 8.0 / MariaDB Connector + Embedded Offline SQLite)',
-            sqliteFile: 'data/transport.sqlite',
-            sqliteSizeBytes: sqliteSize,
+            engine: 'MySQL 8.0 / MariaDB Server (mysql2)',
+            mysqlConnected: isMySqlConnected(),
             mysqlDumpFile: 'data/sri_murugan_transport_mysql.sql',
             mysqlDumpSizeBytes: mysqlDumpSize,
             jsonMirrorFile: 'data/transport_data.json',
@@ -1776,7 +1306,7 @@ export const DB = {
         const res = await syncPushToMySql(appState, merged);
         if (res.success) {
             this.addAuditLog('MySQL Sync Push', 'Database', res.database, `Synced ${res.tablesSynced} tables (${res.rowsSynced} rows) to MySQL server`, user);
-            persistDatabase();
+            persistDatabase(true);
         }
         return res;
     },
@@ -1790,7 +1320,7 @@ export const DB = {
         if (res.success && res.state) {
             appState = res.state;
             this.addAuditLog('MySQL Sync Pull', 'Database', current.database, `Pulled ${res.rowsPulled} records from MySQL server`, user);
-            persistDatabase();
+            persistDatabase(true);
         }
         return res;
     }

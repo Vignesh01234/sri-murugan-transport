@@ -13,20 +13,15 @@
     "bodyLimit": "25mb"
   },
   "database": {
-    "engine": "dual",
-    "sqlite": {
-      "enabled": true,
-      "filePath": "data/transport.sqlite",
-      "mirrorJson": "data/transport_data.json"
-    },
+    "engine": "mysql",
+    "mirrorJson": "data/transport_data.json",
     "mysql": {
-      "enabled": false,
+      "enabled": true,
       "host": "127.0.0.1",
       "port": 3306,
       "user": "root",
-      "password": "",
       "database": "sri_murugan_tms",
-      "autoSync": false
+      "autoSync": true
     }
   },
   "liveServer": {

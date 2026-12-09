@@ -5,7 +5,7 @@ export const OfflineBackupPromptModal = ({ onClose, onConfirmExit, isLogoutActio
     const effectiveMode = mode || (isLogoutAction ? 'logout' : 'exit');
     const [downloaded, setDownloaded] = useState(false);
     const [downloadedFileLabel, setDownloadedFileLabel] = useState('');
-    const [isExportingSqlite, setIsExportingSqlite] = useState(false);
+    const [isExportingSql, setIsExportingSql] = useState(false);
     const [isExportingJson, setIsExportingJson] = useState(false);
     const formatIntervalLabel = (mins) => {
         if (mins === 60)
@@ -14,20 +14,20 @@ export const OfflineBackupPromptModal = ({ onClose, onConfirmExit, isLogoutActio
             return `Every ${mins / 60} Hours`;
         return `Every ${mins} Minutes`;
     };
-    const handleDownloadSqlite = async () => {
-        setIsExportingSqlite(true);
+    const handleDownloadMySql = async () => {
+        setIsExportingSql(true);
         try {
-            const res = await api.exportSqliteDatabase();
+            const res = await api.downloadMySqlDump();
             setDownloaded(true);
-            setDownloadedFileLabel(res.filename || 'sri_murugan_transport.sqlite');
+            setDownloadedFileLabel(res?.filename || 'sri_murugan_transport_mysql.sql');
             if (onBackupCompleted)
-                onBackupCompleted('sqlite');
+                onBackupCompleted('mysql');
         }
         catch (err) {
             console.error(err);
         }
         finally {
-            setIsExportingSqlite(false);
+            setIsExportingSql(false);
         }
     };
     const handleDownloadJson = async () => {
@@ -97,7 +97,7 @@ export const OfflineBackupPromptModal = ({ onClose, onConfirmExit, isLogoutActio
                   Background Auto-Save is Active
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  In-app changes are automatically flushed to local storage & embedded SQLite{lastAutoSavedAt ? ` (Last synced: ${lastAutoSavedAt})` : ''}.
+                  In-app changes are automatically synced to MySQL & local backup files{lastAutoSavedAt ? ` (Last synced: ${lastAutoSavedAt})` : ''}.
                 </span>
               </div>
             </div>
@@ -113,7 +113,7 @@ export const OfflineBackupPromptModal = ({ onClose, onConfirmExit, isLogoutActio
             : 'Sri Murugan Transport Offline Safety'}
             </span>
             {effectiveMode === 'scheduled'
-            ? `Your ${formatIntervalLabel(intervalMinutes).toLowerCase()} backup reminder has triggered. Save a portable SQLite (.sqlite) or JSON (.json) snapshot file to your PC Downloads / external drive to keep an off-browser copy of all recent LRs, payments, and ledgers.`
+            ? `Your ${formatIntervalLabel(intervalMinutes).toLowerCase()} backup reminder has triggered. Save a portable MySQL (.sql) or JSON (.json) snapshot file to your PC Downloads / external drive to keep an off-server copy of all recent LRs, payments, and ledgers.`
             : 'All your LR bookings, party ledgers, vehicle master records, and financial payments are saved locally on this computer. Downloading a local backup creates a standalone snapshot file on your PC hard drive.'}
           </div>
 
@@ -127,18 +127,18 @@ export const OfflineBackupPromptModal = ({ onClose, onConfirmExit, isLogoutActio
               <span>Recommended: Save a local disk copy every {intervalMinutes === 60 ? '1 hour' : `${intervalMinutes} mins`} during active booking shifts.</span>
             </div>)}
 
-          {/* Action Buttons: Save .SQLITE or .JSON */}
+          {/* Action Buttons: Save .SQL or .JSON */}
           <div className="space-y-2.5 pt-1">
-            <button onClick={handleDownloadSqlite} disabled={isExportingSqlite || isExportingJson} className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-50">
+            <button onClick={handleDownloadMySql} disabled={isExportingSql || isExportingJson} className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-50">
               <Database className="w-4 h-4"/>
               <span>
-                {isExportingSqlite
-            ? 'Exporting SQLite Database...'
-            : 'Save Portable SQLite Database (.sqlite) to Disk'}
+                {isExportingSql
+            ? 'Exporting MySQL Database Dump...'
+            : 'Save MySQL Database Dump (.sql) to Disk'}
               </span>
             </button>
 
-            <button onClick={handleDownloadJson} disabled={isExportingSqlite || isExportingJson} className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-50">
+            <button onClick={handleDownloadJson} disabled={isExportingSql || isExportingJson} className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-50">
               <FileJson className="w-4 h-4"/>
               <span>
                 {isExportingJson

@@ -3,7 +3,7 @@ import { X, Truck, Check, AlertCircle, Camera, Upload, Image as ImageIcon, Downl
 import { api } from '../services/api';
 /**
  * Compresses an uploaded image file onto an HTML5 canvas so base64 storage
- * inside SQLite / MySQL stays fast and compact.
+ * inside MySQL stays fast and compact.
  */
 function compressImageFile(file, maxWidth = 1100, quality = 0.82) {
     return new Promise((resolve, reject) => {

@@ -7,7 +7,7 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOST=0.0.0.0
 
-# Install dependencies needed for native modules & sqlite
+# Install dependencies needed for packaging scripts and native modules
 RUN apk add --no-cache python3 make g++
 
 COPY package*.json ./

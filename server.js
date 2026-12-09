@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
@@ -405,10 +406,10 @@ async function startServer() {
             res.status(500).json({ error: err.message });
         }
     });
-    app.post('/api/sql/query', (req, res) => {
+    app.post('/api/sql/query', async (req, res) => {
         try {
             const { query } = req.body;
-            const result = DB.executeSqlQuery(query);
+            const result = await DB.executeSqlQuery(query);
             res.json(result);
         }
         catch (err) {
@@ -463,49 +464,6 @@ async function startServer() {
         }
         catch (err) {
             res.status(500).json({ error: err.message });
-        }
-    });
-    app.get('/api/download/sqlite-db', (req, res) => {
-        try {
-            const buffer = DB.exportSqliteBuffer();
-            const dateStr = new Date().toISOString().split('T')[0];
-            res.setHeader('Content-Type', 'application/vnd.sqlite3');
-            res.setHeader('Content-Disposition', `attachment; filename=sri_murugan_transport_${dateStr}.sqlite`);
-            res.setHeader('Content-Length', String(buffer.length));
-            return res.send(buffer);
-        }
-        catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-    app.post('/api/sql/export-sqlite', (req, res) => {
-        try {
-            const buffer = DB.exportSqliteBuffer();
-            const dateStr = new Date().toISOString().split('T')[0];
-            res.setHeader('Content-Type', 'application/vnd.sqlite3');
-            res.setHeader('Content-Disposition', `attachment; filename=sri_murugan_transport_${dateStr}.sqlite`);
-            res.setHeader('Content-Length', String(buffer.length));
-            return res.send(buffer);
-        }
-        catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-    app.post('/api/sql/import-sqlite', (req, res) => {
-        try {
-            const { base64Data, mode } = req.body;
-            if (!base64Data) {
-                return res.status(400).json({ error: 'Missing SQLite file payload' });
-            }
-            const importMode = mode === 'replace' ? 'replace' : 'merge';
-            const result = DB.importSqliteBuffer(base64Data, getActingUser(req), importMode);
-            res.json({
-                success: true,
-                ...result
-            });
-        }
-        catch (err) {
-            res.status(400).json({ success: false, error: err.message });
         }
     });
     // --- Live Server & JSON Configuration Endpoints ---

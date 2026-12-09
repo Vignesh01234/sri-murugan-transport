@@ -40,7 +40,7 @@ export const KeyboardShortcutsModal = ({ onClose, onNavigate, onOpenBackup, onOp
         {
             keys: ['F8'],
             label: 'MySQL & Offline Server DB',
-            description: 'Open SQLite portability, MySQL sync, and offline SQL console',
+            description: 'Open MySQL server sync, table explorer, and SQL query console',
             category: 'core',
             targetView: 'mysql-server-db'
         },
@@ -122,7 +122,7 @@ export const KeyboardShortcutsModal = ({ onClose, onNavigate, onOpenBackup, onOp
         {
             keys: ['Ctrl + 9'],
             label: '20. MySQL & Offline Server DB',
-            description: 'Single-file SQLite export/merge & LAN MySQL database center',
+            description: 'MySQL 8.0 / MariaDB sync, .SQL dump & LAN database center',
             category: 'navigation',
             targetView: 'mysql-server-db'
         },

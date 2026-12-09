@@ -115,8 +115,6 @@ def make_zip(target_path):
                 zf.write(full_p, rel_p)
         if os.path.exists('data/sri_murugan_transport_mysql.sql'):
             zf.write('data/sri_murugan_transport_mysql.sql', 'database/sri_murugan_transport_mysql.sql')
-        if os.path.exists('data/transport.sqlite'):
-            zf.write('data/transport.sqlite', 'database/sri_murugan_transport.sqlite')
         if os.path.exists('live-server.config.json'):
             zf.write('live-server.config.json', 'live-server.config.json')
         if os.path.exists('LIVE_SERVER_SETUP.md'):

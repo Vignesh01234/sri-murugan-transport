@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Database, Server, Play, Download, RefreshCw, CheckCircle2, AlertTriangle, Copy, Check, Terminal, Table as TableIcon, HardDrive, Wifi, ShieldCheck, FileCode, ArrowUpRight, ArrowDownLeft, Save, Layers, Upload, FolderSync, Cloud, Globe, Cpu, Activity, ExternalLink } from 'lucide-react';
+import { Database, Server, Play, Download, RefreshCw, CheckCircle2, AlertTriangle, Copy, Check, Terminal, Table as TableIcon, Wifi, ShieldCheck, FileCode, ArrowUpRight, ArrowDownLeft, Save, Layers, FolderSync, Cloud, Globe, Cpu, Activity, ExternalLink } from 'lucide-react';
 import { api } from '../services/api';
 const PRESET_SQL_QUERIES = [
     {
@@ -62,14 +62,10 @@ export const MySqlOfflineServerView = () => {
         user: 'root',
         password: '',
         database: 'sri_murugan_tms',
-        autoSync: false
+        autoSync: true
     });
     const [mysqlFeedback, setMysqlFeedback] = useState(null);
     const [mysqlBusy, setMysqlBusy] = useState(false);
-    // SQLite Single-File Portability & Merge state
-    const [sqliteBusy, setSqliteBusy] = useState(false);
-    const [importMode, setImportMode] = useState('merge');
-    const [portabilityNotice, setPortabilityNotice] = useState(null);
     useEffect(() => {
         loadServerStatus();
         loadLiveServerData();
@@ -322,7 +318,7 @@ export const MySqlOfflineServerView = () => {
                 setMysqlFeedback({
                     type: 'success',
                     title: `Pulled ${res.rowsPulled} Records from MySQL Server!`,
-                    details: `Local application state and SQLite mirror updated from MySQL database '${mysqlForm.database}'.`
+                    details: `Local application state and JSON cache updated from MySQL database '${mysqlForm.database}'.`
                 });
                 await loadServerStatus();
             }
@@ -345,74 +341,6 @@ export const MySqlOfflineServerView = () => {
             setMysqlBusy(false);
         }
     };
-    const handleExportSqliteFile = async () => {
-        setSqliteBusy(true);
-        setPortabilityNotice(null);
-        try {
-            const { filename, sizeBytes } = await api.exportSqliteDatabase();
-            await loadServerStatus();
-            setPortabilityNotice({
-                type: 'success',
-                title: `Exported Single SQLite File: ${filename}`,
-                details: `All ${statusData?.totalTables || 13} relational tables (${statusData?.totalRows || 0} records, ${(sizeBytes / 1024).toFixed(1)} KB) were packaged into a single portable SQLite 3 file.`
-            });
-        }
-        catch (err) {
-            setPortabilityNotice({
-                type: 'error',
-                title: 'SQLite Export Failed',
-                details: err.message || 'Could not export SQLite file.'
-            });
-        }
-        finally {
-            setSqliteBusy(false);
-        }
-    };
-    const processSqliteFileImport = (file, modeToUse = importMode) => {
-        const reader = new FileReader();
-        reader.onload = async (ev) => {
-            const base64Data = ev.target?.result;
-            if (!base64Data)
-                return;
-            setSqliteBusy(true);
-            setPortabilityNotice(null);
-            try {
-                const res = await api.importSqliteDatabase(base64Data, modeToUse);
-                await loadServerStatus();
-                if (activeTab === 'explorer' && selectedTable) {
-                    await loadTablePreview(selectedTable);
-                }
-                setPortabilityNotice({
-                    type: 'success',
-                    title: res.mode === 'merge'
-                        ? `Imported & Merged Data from ${file.name}`
-                        : `Restored Complete Database from ${file.name}`,
-                    details: res.mode === 'merge'
-                        ? `Smart Merge complete: ${res.recordsAdded} new records added and ${res.recordsUpdated} existing records updated across ${res.tablesRestored} SQLite tables. LR financial balances have been automatically reconciled.`
-                        : `Replaced current database state with ${res.recordsRestored} records across ${res.tablesRestored} SQLite tables.`,
-                    summaryByTable: res.summaryByTable
-                });
-            }
-            catch (err) {
-                setPortabilityNotice({
-                    type: 'error',
-                    title: 'Import Data Failed',
-                    details: err.message || 'Failed to import and merge the selected SQLite file.'
-                });
-            }
-            finally {
-                setSqliteBusy(false);
-            }
-        };
-        reader.readAsDataURL(file);
-    };
-    const handleImportSqliteFile = (e) => {
-        const file = e.target.files?.[0];
-        if (!file)
-            return;
-        e.target.value = '';
-        processSqliteFileImport(file, importMode);
-    };
     const formatBytes = (bytes) => {
         if (!bytes)
             return '0 KB';
@@ -431,21 +359,20 @@ export const MySqlOfflineServerView = () => {
               MySQL & Offline Server Database Center
             </h1>
             <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-              Full relational SQL database engine with live MySQL 8.0 / MariaDB / XAMPP connector, embedded SQLite disk storage, and multi-PC offline LAN server access.
+              Primary MySQL 8.0 / MariaDB / XAMPP relational database engine (`mysql2`) with automatic schema creation, real-time sync, SQL console, and multi-PC offline LAN server access.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-          <label className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer">
-            <Upload className="w-4 h-4"/>
-            <span>{sqliteBusy ? 'Importing...' : 'Import Data (.SQLITE)'}</span>
-            <input type="file" accept=".sqlite,.db,.sqlite3" onChange={handleImportSqliteFile} disabled={sqliteBusy} className="hidden"/>
-          </label>
+          <button onClick={handleTestMysql} disabled={mysqlBusy} className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer disabled:opacity-50">
+            <Server className="w-4 h-4"/>
+            <span>{mysqlBusy ? 'Checking...' : 'Test MySQL Connection'}</span>
+          </button>
 
-          <button onClick={handleExportSqliteFile} disabled={sqliteBusy} className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer disabled:opacity-50">
-            <HardDrive className="w-4 h-4"/>
-            <span>{sqliteBusy ? 'Exporting SQLite...' : 'Export Single .SQLITE File'}</span>
+          <button onClick={handlePushToMysql} disabled={mysqlBusy} className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer disabled:opacity-50">
+            <ArrowUpRight className="w-4 h-4"/>
+            <span>{mysqlBusy ? 'Syncing...' : 'Sync Tables to MySQL'}</span>
           </button>
 
           <button onClick={() => api.downloadMySqlDump()} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer">
@@ -459,78 +386,40 @@ export const MySqlOfflineServerView = () => {
         </div>
       </div>
 
-      {/* Portability & Merge Feedback Banner */}
-      {portabilityNotice && (<div className={`p-4 rounded-xl border flex flex-col gap-3 ${portabilityNotice.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              {portabilityNotice.type === 'success' ? (<CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"/>) : (<AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5"/>)}
-              <div className="text-xs">
-                <div className="font-bold text-sm">{portabilityNotice.title}</div>
-                <p className="mt-0.5 leading-relaxed">{portabilityNotice.details}</p>
-              </div>
-            </div>
-            <button onClick={() => setPortabilityNotice(null)} className="text-xs font-semibold underline opacity-75 hover:opacity-100 cursor-pointer shrink-0">
-              Dismiss
-            </button>
-          </div>
-
-          {portabilityNotice.summaryByTable && Object.keys(portabilityNotice.summaryByTable).length > 0 && (<div className="pt-2 border-t border-emerald-200/80 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-emerald-800 pl-8">
-              <span className="font-bold uppercase tracking-wider text-emerald-900">Merge Breakdown:</span>
-              {Object.entries(portabilityNotice.summaryByTable)
-                    .filter(([, counts]) => counts.added > 0 || counts.updated > 0)
-                    .map(([tbl, counts]) => (<span key={tbl} className="font-mono">
-                    {tbl}: +{counts.added} new / {counts.updated} updated
-                  </span>))}
-            </div>)}
-        </div>)}
-
-      {/* Single-File SQLite Portability & Import Data Merge Panel */}
+      {/* Primary MySQL Server Quick Status & Actions Panel */}
       <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
         <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0 mt-0.5">
-            <FolderSync className="w-5 h-5"/>
+          <div className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${statusData?.mysqlConnected || statusData?.mysqlConfig?.lastSyncStatus === 'connected'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+            : 'bg-blue-50 border-blue-200 text-blue-600'}`}>
+            <Database className="w-5 h-5"/>
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide">
-                Import Data & Single-File SQLite Portability
+                Primary MySQL Server Engine (`{mysqlForm.database}`)
               </h2>
-              <span className="text-xs text-slate-500">
-                · {formatBytes(statusData?.sqliteSizeBytes || 65536)} · SQLite 3 Format (`{statusData?.sqliteFile || 'data/transport.sqlite'}`)
+              <span className={`text-xs font-semibold ${statusData?.mysqlConnected || statusData?.mysqlConfig?.lastSyncStatus === 'connected' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                · {statusData?.mysqlConnected || statusData?.mysqlConfig?.lastSyncStatus === 'connected'
+            ? `Connected to ${mysqlForm.host}:${mysqlForm.port}`
+            : `Waiting for MySQL on ${mysqlForm.host}:${mysqlForm.port} (Local JSON Mirror Active)`}
               </span>
             </div>
             <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
-              Upload an existing <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">.sqlite</code> database file to <strong>merge</strong> its Lorry Receipts, Drafts, Package Types, Parties, Fleet, and Payments into your current application state, or export the active database into a single portable SQLite file.
+              Configured for local MySQL / MariaDB / XAMPP via <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">.env</code> or Tab 3 below. Every LR, Payment, and Master update auto-syncs to MySQL and updates <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">data/sri_murugan_transport_mysql.sql</code>.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0 w-full lg:w-auto">
-          {/* Import Mode Segmented Control */}
-          <div className="flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200">
-            <button type="button" onClick={() => setImportMode('merge')} className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${importMode === 'merge'
-            ? 'bg-white text-blue-700 shadow-2xs'
-            : 'text-slate-600 hover:text-slate-900'}`} title="Combine uploaded records with existing database without losing data">
-              Smart Merge
-            </button>
-            <button type="button" onClick={() => setImportMode('replace')} className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${importMode === 'replace'
-            ? 'bg-white text-rose-700 shadow-2xs'
-            : 'text-slate-600 hover:text-slate-900'}`} title="Overwrite current database state with the uploaded SQLite file">
-              Replace All
-            </button>
-          </div>
+          <button type="button" onClick={() => setActiveTab('mysql-connect')} className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-2xs transition-colors cursor-pointer">
+            <Server className="w-3.5 h-3.5"/>
+            <span>Configure MySQL Credentials</span>
+          </button>
 
-          <label className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-2xs transition-colors cursor-pointer">
-            <Upload className="w-3.5 h-3.5"/>
-            <span>{importMode === 'merge' ? 'Import Data & Merge (.SQLITE)' : 'Import & Replace (.SQLITE)'}</span>
-            <input type="file" accept=".sqlite,.db,.sqlite3" onChange={handleImportSqliteFile} disabled={sqliteBusy} className="hidden"/>
-          </label>
-
-          <button type="button" onClick={handleExportSqliteFile} disabled={sqliteBusy} className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50">
-            <Download className="w-3.5 h-3.5 text-blue-400"/>
-            <span>{sqliteBusy ? 'Packaging...' : 'Export Single .SQLITE File'}</span>
+          <button type="button" onClick={handlePullFromMysql} disabled={mysqlBusy} className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50">
+            <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400"/>
+            <span>Pull From MySQL</span>
           </button>
         </div>
       </div>
@@ -539,14 +428,14 @@ export const MySqlOfflineServerView = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>RELATIONAL SQL TABLES</span>
+            <span>MYSQL SCHEMA TABLES</span>
             <Layers className="w-4 h-4 text-blue-600"/>
           </div>
           <div className="text-2xl font-black text-slate-900 mt-1">
             {statusData?.totalTables || 13} Tables
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {statusData?.totalRows || 0} total rows indexed on disk
+            {statusData?.totalRows || 0} total rows in database
           </div>
         </div>
 
@@ -572,7 +461,7 @@ export const MySqlOfflineServerView = () => {
             {mysqlForm.host}:{mysqlForm.port}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            DB: <span className="font-mono font-semibold text-slate-700">{mysqlForm.database}</span> · {statusData?.mysqlConfig?.lastSyncStatus === 'connected' ? 'Online' : 'Offline SQLite Active'}
+            DB: <span className="font-mono font-semibold text-slate-700">{mysqlForm.database}</span> · {statusData?.mysqlConnected || statusData?.mysqlConfig?.lastSyncStatus === 'connected' ? 'MySQL Connected' : 'Local Cache Mode'}
           </div>
         </div>
 
@@ -924,7 +813,7 @@ export const MySqlOfflineServerView = () => {
                     <strong>Manual phpMyAdmin Import:</strong> Click <strong>"Download MySQL (.SQL) Database"</strong> at the top of this page, open <code className="bg-white px-1.5 py-0.5 rounded border">http://localhost/phpmyadmin</code>, click <strong>Import</strong>, and choose <code className="bg-white px-1.5 py-0.5 rounded border">sri_murugan_transport_mysql.sql</code>.
                   </li>
                   <li>
-                    Every time you create a Lorry Receipt, Draft LR, Package Type, or Payment, the file <code className="bg-white px-1.5 py-0.5 rounded border">data/sri_murugan_transport_mysql.sql</code> and <code className="bg-white px-1.5 py-0.5 rounded border">data/transport.sqlite</code> are updated automatically on disk!
+                    Every time you create a Lorry Receipt, Draft LR, Package Type, or Payment, changes sync automatically to your MySQL server and update <code className="bg-white px-1.5 py-0.5 rounded border">data/sri_murugan_transport_mysql.sql</code> on disk!
                   </li>
                 </ol>
               </div>
